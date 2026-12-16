@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>圆桌收票处</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="bridge.js"></script>
+  <script defer src="ballot.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="title">圆桌收票处</h1>
+      <span class="count" id="count" role="status"></span>
+    </header>
+    <ul id="receipts" class="receipts" aria-label="交票进度"></ul>
+    <div id="ballot" hidden>
+      <fieldset>
+        <legend>本席选票</legend>
+        <div id="choices" class="choices"></div>
+      </fieldset>
+      <button id="seal" type="button" disabled>密封提交</button>
+    </div>
+    <p id="feedback" role="status"></p>
+  </main>
+</body>
+</html>

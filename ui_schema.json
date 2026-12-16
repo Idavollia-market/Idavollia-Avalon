@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.2",
+  "phase_labels": {
+    "setup": "圆桌配角",
+    "propose": "队长提名",
+    "council": "圆桌议事",
+    "team_vote": "组队表决",
+    "quest": "圣杯试炼",
+    "assassination": "刺客指认",
+    "finished": "终局揭晓"
+  },
+  "rules_guide": {
+    "title": "怎么玩《阿瓦隆》",
+    "sections": [
+      {
+        "heading": "开局与认人",
+        "paragraphs": [
+          "5 至 10 人围桌而坐。按人数自动选用任务板。第一席可以调整可选角色，再点「按此阵容发牌」。基础阵容有梅林、刺客，其余为忠臣与爪牙。派西维尔与莫甘娜成对加入，莫德雷德、奥伯伦可分别加入，阵营人数固定。",
+          "请按住秘密抽屉查看身份。梅林认得除莫德雷德以外的邪恶席位。派西维尔同时看见梅林和莫甘娜，无法区分二人。除奥伯伦外的邪恶成员互相认识，但只知道同伴的席位。奥伯伦看不到同伴，其他邪恶角色也看不到他。"
+        ]
+      },
+      {
+        "heading": "提名、议事与组队表决",
+        "paragraphs": [
+          "随机选出首任队长。队长按任务板所需人数点选席位，可以包含自己，也可以留在桌边。提名后从队长起轮流公开发言，发言或过麦均会把话筒交给下一席。",
+          "包括队长在内的所有人各密封一张组队票。收齐后同时公布每人的赞成或反对，赞成必须严格过半。未通过就顺时针更换队长重组。同一项任务连续五次组队未通过，邪恶方立即获胜。通过后否决计数清零。"
+        ]
+      },
+      {
+        "heading": "圣杯试炼",
+        "paragraphs": [
+          "只有入选的队员交任务牌。正义只能交成功，邪恶可以交成功或失败。收齐后只公布成功与失败的张数，保密每张任务牌的来源。",
+          "通常一张失败牌即可使任务失败。7 至 10 人局的第四次任务至少需要两张失败牌。结算后队长顺移。点击桌心的远征牌可查看该轮队员、已公开的表决和任务结果，收票时也可从组队记录回看历次表决。"
+        ]
+      },
+      {
+        "heading": "胜负与刺杀",
+        "paragraphs": [
+          "三次任务失败，邪恶方立即获胜。三次成功后进入刺杀。邪恶方可各作一次公开发言，刺客可随时指认一名可能是梅林的席位。指认命中则邪恶方逆转，指认错误则正义方获胜。",
+          "刺杀前不会公开身份牌，奥伯伦仍可能出现在刺客的候选席位中。终局公开全桌身份。"
+        ]
+      }
+    ]
+  },
+  "components": [
+    {
+      "component": "row"
+    },
+    {
+      "component": "sandbox_panel"
+    },
+    {
+      "component": "action_bar"
+    },
+    {
+      "component": "table_scene"
+    },
+    {
+      "component": "target_selector",
+      "action_types": [
+        "propose",
+        "assassinate"
+      ]
+    },
+    {
+      "component": "secret_drawer"
+    }
+  ],
+  "assets": {
+    "cover": "assets/cover.webp",
+    "table": "assets/table.webp",
+    "avatar": "assets/role-back.webp",
+    "images": {
+      "assassin": "assets/assassin.webp",
+      "servant-1": "assets/servant-1.webp",
+      "servant-2": "assets/servant-2.webp",
+      "servant-3": "assets/servant-3.webp",
+      "servant-4": "assets/servant-4.webp",
+      "percival": "assets/percival.webp",
+      "servant-5": "assets/servant-5.webp",
+      "merlin": "assets/merlin.webp",
+      "minion-1": "assets/minion-1.webp",
+      "minion-2": "assets/minion-2.webp",
+      "minion-3": "assets/minion-3.webp",
+      "mordred": "assets/mordred.webp",
+      "morgana": "assets/morgana.webp",
+      "oberon": "assets/oberon.webp",
+      "role-back": "assets/role-back.webp",
+      "approve": "assets/approve.webp",
+      "reject": "assets/reject.webp",
+      "success": "assets/success.webp",
+      "fail": "assets/fail.webp",
+      "vote-back": "assets/vote-back.webp",
+      "quest-back": "assets/quest-back.webp",
+      "seal-good": "assets/seal-good.webp",
+      "seal-evil": "assets/seal-evil.webp",
+      "board-5": "assets/board-5.webp",
+      "board-6": "assets/board-6.webp",
+      "board-7": "assets/board-7.webp",
+      "board-8": "assets/board-8.webp",
+      "board-9": "assets/board-9.webp",
+      "board-10": "assets/board-10.webp",
+      "crown": "assets/crown.webp",
+      "roster-mordred-in": "assets/roster-mordred-in.webp",
+      "roster-mordred": "assets/roster-mordred.webp",
+      "roster-oberon-in": "assets/roster-oberon-in.webp",
+      "roster-oberon": "assets/roster-oberon.webp",
+      "roster-pair-in": "assets/roster-pair-in.webp",
+      "roster-pair": "assets/roster-pair.webp",
+      "route-1-2-current": "assets/route-1-2-current.webp",
+      "route-1-2": "assets/route-1-2.webp",
+      "route-1-3-current": "assets/route-1-3-current.webp",
+      "route-1-3": "assets/route-1-3.webp",
+      "route-1-lost": "assets/route-1-lost.webp",
+      "route-1-won": "assets/route-1-won.webp",
+      "route-2-3-current": "assets/route-2-3-current.webp",
+      "route-2-3": "assets/route-2-3.webp",
+      "route-2-4-current": "assets/route-2-4-current.webp",
+      "route-2-4": "assets/route-2-4.webp",
+      "route-2-lost": "assets/route-2-lost.webp",
+      "route-2-won": "assets/route-2-won.webp",
+      "route-3-2-current": "assets/route-3-2-current.webp",
+      "route-3-2": "assets/route-3-2.webp",
+      "route-3-3-current": "assets/route-3-3-current.webp",
+      "route-3-3": "assets/route-3-3.webp",
+      "route-3-4-current": "assets/route-3-4-current.webp",
+      "route-3-4": "assets/route-3-4.webp",
+      "route-3-lost": "assets/route-3-lost.webp",
+      "route-3-won": "assets/route-3-won.webp",
+      "route-4-3-current": "assets/route-4-3-current.webp",
+      "route-4-3": "assets/route-4-3.webp",
+      "route-4-4-double-current": "assets/route-4-4-double-current.webp",
+      "route-4-4-double": "assets/route-4-4-double.webp",
+      "route-4-5-double-current": "assets/route-4-5-double-current.webp",
+      "route-4-5-double": "assets/route-4-5-double.webp",
+      "route-4-lost": "assets/route-4-lost.webp",
+      "route-4-won": "assets/route-4-won.webp",
+      "route-5-3-current": "assets/route-5-3-current.webp",
+      "route-5-3": "assets/route-5-3.webp",
+      "route-5-4-current": "assets/route-5-4-current.webp",
+      "route-5-4": "assets/route-5-4.webp",
+      "route-5-5-current": "assets/route-5-5-current.webp",
+      "route-5-5": "assets/route-5-5.webp",
+      "route-5-lost": "assets/route-5-lost.webp",
+      "route-5-won": "assets/route-5-won.webp"
+    }
+  }
+}

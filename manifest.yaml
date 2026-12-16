@@ -1,0 +1,39 @@
+schema_version: "1.2"
+plugin_id: "avalon"
+name: "阿瓦隆"
+version: "0.1.2"
+engine_api_version: ">=1.0.0,<2.0.0"
+author: "AI Tabletop Engine contributors；TTS 中文模组：蒸汽riki；原脚本：H1tm4n；脚本协助：皇冠鸟"
+license: "规则代码 MIT；游戏名称与原版美术归各自权利人所有"
+description: "在圆桌上提名远征队、公开辩论、秘密表决。骑士要完成三次任务，同时守住梅林的身份。"
+tags: ["阿瓦隆", "隐藏身份", "组队投票"]
+category: "social_deduction"
+kind: "wasm"
+wasm_entry: "plugin.wasm"
+sandbox_limits:
+  max_memory_mb: 16
+  max_fuel_per_call: 20000000
+players:
+  min: 5
+  max: 10
+modes:
+  supports_local_solo: true
+  supports_remote_multiplayer: true
+  supports_all_ai_sim: true
+  requires_ai_gm: false
+capabilities:
+  floor_modes: ["sequential", "concurrent"]
+  channels: ["public"]
+  guest_install_required: false
+permissions:
+  network_access: false
+  filesystem_scope: "plugin_assets_ro"
+ui:
+  sandbox_bundle:
+    panels:
+      chronicle:
+        entry: ui_bundle/chronicle.html
+      ballot:
+        entry: ui_bundle/ballot.html
+integrity:
+  content_sha256: null

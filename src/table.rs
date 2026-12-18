@@ -56,19 +56,8 @@ impl Board {
             zones.push(zone("journey", TableSlot::Center, &label, track));
         }
         if collecting {
-            let (label, asset) = if self.stage == Stage::Quest {
-                ("试炼之杯", "quest-back")
-            } else {
-                ("圆桌票箱", "vote-back")
-            };
-            let mut back = card(asset, "密封票");
-            back.face_down = true;
-            let mut urn = zone("urn", TableSlot::Pile, label, Vec::new());
-            urn.count = Some(self.ballots.len() as u32);
-            if !self.ballots.is_empty() {
-                urn.cards.push(back);
-            }
-            zones.push(urn);
+            let label = if self.stage == Stage::Quest { "试炼之杯" } else { "圆桌票箱" };
+            zones.push(zone("urn", TableSlot::Pile, label, Vec::new()));
             if !self.votes.is_empty() {
                 let records = self.votes.iter().map(|v| self.vote_card(v)).collect();
                 zones.push(zone("roll-call", TableSlot::Pile, "组队记录", records));
@@ -221,9 +210,6 @@ impl Board {
             actor == self.leader_id() && !matches!(self.stage, Stage::Setup | Stage::Finished);
         if self.team.iter().any(|id| id == actor) {
             badges.push(badge("远征队", BadgeTone::Neutral));
-        }
-        if self.ballots.contains_key(actor) {
-            badges.push(badge("已交票", BadgeTone::Neutral));
         }
         let mut shown = Vec::new();
         let mut status: String = if self.stage == Stage::Finished {

@@ -1,4 +1,4 @@
-/** 收票处。展示公开回执，依据本席已获准的牌桌点选项提交密封票。 */
+/** 收票处。仅展示本人回执，依据本席已获准的牌桌点选项提交密封票。 */
 const ballot = document.getElementById('ballot')
 const fields = ballot.querySelector('fieldset')
 const choices = document.getElementById('choices')
@@ -19,15 +19,15 @@ function syncControls() {
 function showBallot(view, readOnly) {
   const mission = view.phase === 'quest'
   const kind = mission ? 'mission' : 'vote'
-  const { team, sealed_by: sealed } = view.public_state
+  const { team = [] } = view.public_state
   const voters = mission ? view.players.filter(p => team.includes(p.actor_id)) : view.players
   document.getElementById('title').textContent = mission ? '圣杯试炼' : '组队表决'
-  document.getElementById('count').textContent = '已收 ' + sealed.length + ' / ' + voters.length
+  document.getElementById('count').textContent = '共 ' + voters.length + ' 席，收齐后揭晓'
   receipts.replaceChildren(...voters.map(player => {
     const item = document.createElement('li')
-    const done = sealed.includes(player.actor_id)
+    const done = player.actor_id === view.viewer_id && typeof view.private_state?.own_ballot === 'boolean'
     item.dataset.sealed = String(done)
-    item.textContent = seatList([player]) + (done ? ' · 已交' : ' · 待交')
+    item.textContent = seatList([player]) + (done ? ' · 已交' : '')
     return item
   }))
 

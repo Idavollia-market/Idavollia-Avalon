@@ -264,7 +264,7 @@ impl Board {
         }
     }
 
-    /// 同一提交的明牌回执只给投票者；公开事件只有座号和票箱种类。
+    /// 回执及入箱演出仅通知本人，收齐后才公开结果。
     fn seal(&mut self, actor: &str, yes: bool, asset: &str, urn: &str, events: &mut Vec<NewEvent>) {
         self.ballots.insert(actor.into(), yes);
         events.push(personal_event(
@@ -272,9 +272,9 @@ impl Board {
             actor,
             json!({"instance": hand_instance(actor, asset), "choice": yes}),
         ));
-        events.push(public_event(
+        events.push(personal_event(
             "ballot_sealed",
-            Some(actor),
+            actor,
             json!({"urn": urn}),
         ));
     }

@@ -47,18 +47,8 @@ impl Board {
                 "提名队伍：{}。从队长起依次发言，可直接过麦。",
                 self.seat_list(&self.team)
             ),
-            Stage::TeamVote => format!(
-                "全员对 {} 的队伍投票。已密封 {}/{} 票，平票否决。",
-                leader,
-                self.ballots.len(),
-                self.seats.len()
-            ),
-            Stage::Quest => format!(
-                "远征队秘密交牌，已收 {}/{} 张。本次至少 {} 张失败牌才会失败。",
-                self.ballots.len(),
-                self.team.len(),
-                self.fail_threshold()
-            ),
+            Stage::TeamVote => format!("全员对 {leader} 的队伍密投，平票否决。"),
+            Stage::Quest => format!("远征队秘密交牌，至少 {} 张失败牌才会失败。", self.fail_threshold()),
             Stage::Assassination => {
                 "已有三次任务成功。邪恶方可公开商议，刺客指认梅林后结算。".into()
             }
@@ -100,14 +90,17 @@ impl Board {
             "summary": self.summary(), "lineup": self.lineup(), "quest_sizes": quests(self.seats.len()),
             "options": self.options, "leader_id": self.leader_id(), "team": self.team,
             "rejections": self.rejects, "fails_needed": self.fail_threshold(),
-            "sealed_by": self.ballots.keys().collect::<Vec<_>>(), "votes": self.votes,
-            "missions": self.missions, "speeches": self.speeches,
+            "votes": self.votes,
+            "missions": self.missions,
         });
         if self.stage == Stage::Finished {
             public["revealed_roles"] = json!(self.revealed());
             public["victory"] = json!(self.outcome);
             public["accused"] = json!(self.accused);
         }
+        public.as_object_mut().unwrap().retain(|_, value| {
+            !value.is_null() && !value.as_array().is_some_and(|a| a.is_empty())
+        });
         public
     }
 
@@ -135,9 +128,14 @@ impl Board {
         let Some(role) = self.role_for(viewer) else {
             return json!({});
         };
-        json!({"role_id": role.id(), "role_name": role.label(), "team_id": role.side(),
+        let mut data = json!({"role_id": role.id(), "role_name": role.label(), "team_id": role.side(),
             "sight_label": role.sight_label(), "sightings": self.sightings(&viewer.viewer_id, role),
-            "own_ballot": self.ballots.get(&viewer.viewer_id)})
+            "own_ballot": self.ballots.get(&viewer.viewer_id)});
+        data.as_object_mut().unwrap().retain(|key, value| {
+            !value.is_null()
+                && !(matches!(key.as_str(), "sightings") && value.as_array().is_some_and(|a| a.is_empty()))
+        });
+        data
     }
 
     fn drawer(&self, viewer: &ViewerContext) -> Option<UiDirective> {
@@ -238,11 +236,6 @@ impl Board {
         }
     }
 
-    pub fn context(&self, viewer: &ViewerContext) -> Value {
-        json!({"viewer_id": viewer.viewer_id, "players": self.seats, "phase": self.stage.id(),
-            "round_num": self.round, "public_state": self.public_state(), "private_state": self.private_state(viewer)})
-    }
-
     pub fn switches(&self) -> Vec<Switch> {
         Switch::ALL
             .into_iter()
@@ -339,7 +332,7 @@ fn speech() -> AllowedAction {
         "content",
         json!({"title":"发言内容","type":"string","minLength":1,"maxLength":MAX_SPEECH}),
     );
-    action.payload_schema["x-channel"] = json!("public");
+    action.payload_schema["x-channel"] = json!("turn");
     action
 }
 

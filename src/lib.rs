@@ -16,9 +16,9 @@ mod tests;
 mod view;
 
 use actions::{Action, public_event};
-use alloc::{collections::BTreeMap, vec};
+use alloc::vec;
 use plugin_sdk::{AtpPlugin, PluginRng, abi::*, export_plugin};
-use serde_json::{Value, json};
+use serde_json::json;
 use state::Board;
 
 /// 阿瓦隆的 Track B 插件入口，随机操作只从宿主获得种子流。
@@ -36,7 +36,10 @@ impl AtpPlugin for Avalon {
             state: PluginState {
                 phase: board.phase(),
                 data: board.encode()?,
-                identities: BTreeMap::new(),
+                // 本局仅有公开和指定席位事件，秘密角色由 Board 按查看者投影。
+                identities: board.seats.iter().map(|seat| (
+                    seat.actor_id.clone(), PlayerIdentity { role_id: None, team_id: None }
+                )).collect(),
             },
             events: vec![public_event(
                 "round_table_opened",
@@ -64,7 +67,7 @@ impl AtpPlugin for Avalon {
                 Err(message) => ValidationResult::Invalid {
                     code: "illegal_action".into(),
                     message: message.into(),
-                    hint: None,
+                    hint: Some("组队请按本轮人数选择互异席位。密投只选一次，正义队员执行任务只能交成功牌。".into()),
                 },
             },
         )
@@ -80,24 +83,8 @@ impl AtpPlugin for Avalon {
         let action = board
             .parse(&input.actor_id, &input.action)
             .map_err(|e| AbiError::new("illegal_action", e))?;
-        let dealing = matches!(action, Action::Deal);
         let configuring = matches!(action, Action::Configure(_));
         let events = board.apply(&input.actor_id, action, rng);
-        if dealing {
-            state.identities = board
-                .roles
-                .iter()
-                .map(|(id, r)| {
-                    (
-                        id.clone(),
-                        PlayerIdentity {
-                            role_id: Some(r.id().into()),
-                            team_id: Some(r.side().into()),
-                        },
-                    )
-                })
-                .collect();
-        }
         let phase = board.phase();
         let reenter_phase = configuring
             || (phase.name == state.phase.name
@@ -121,10 +108,6 @@ impl AtpPlugin for Avalon {
         input: FallbackActionInput,
     ) -> Result<Option<GameAction>, AbiError> {
         Ok(Board::decode(input.state.data)?.fallback(&input.actor_id))
-    }
-
-    fn extract_agent_context(&self, input: ExtractAgentContextInput) -> Result<Value, AbiError> {
-        Ok(Board::decode(input.state.data)?.context(&input.viewer))
     }
 }
 

@@ -8,15 +8,15 @@ let currentView
 function showRound() {
   const { players, public_state: state, round_num: current } = currentView
   const round = Number(roundSelect.value) || current
-  const result = state.missions.find(item => item.round === round)
-  const history = state.votes.filter(item => item.round === round)
+  const result = (state.missions ?? []).find(item => item.round === round)
+  const history = (state.votes ?? []).filter(item => item.round === round)
   const label = '第 ' + round + ' 次远征'
   const names = ids => seatList(players.filter(player => ids.includes(player.actor_id)))
 
   mission.textContent = result
     ? label + (result.succeeded ? '成功' : '失败') + ' · ' + (result.team.length - result.fails) + ' 张成功，' + result.fails + ' 张失败'
     : label + ' · ' + state.quest_sizes[round - 1] + ' 名队员'
-  const members = result?.team ?? (round === current ? state.team : [])
+  const members = result?.team ?? (round === current ? state.team ?? [] : [])
   team.textContent = members.length ? '远征队　' + names(members) : ''
 
   const rows = history.slice().reverse().map(vote => {

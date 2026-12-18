@@ -1,6 +1,7 @@
 //! 阿瓦隆规则与隐私回归。经由插件 ABI 检查实际投影、事件范围、桌面锚点及整局重放。
 
 use super::*;
+use serde_json::Value;
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 use cards::{Options, Role, Switch, good_count, quests};
 use state::Stage;
@@ -251,6 +252,7 @@ fn six_source_boards_and_role_switches_match_the_physical_sets() {
                 n
             );
             assert_eq!(g.state.identities.len(), n);
+            assert!(g.state.identities.values().all(|id| id.role_id.is_none() && id.team_id.is_none()));
         }
     }
     let mut g = Game::setup(5, 18);
@@ -313,11 +315,13 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     rejected.vote(0);
     check_layout(&rejected.view("p1", ViewerAccess::Player), &["chronicle"]);
 
+    let waiting = game.view("p2", ViewerAccess::Player);
     game.step("p1", "vote", json!({"choice":"reject"}));
+    assert_eq!(waiting, game.view("p2", ViewerAccess::Player));
     let watcher = game.view("watch", ViewerAccess::Spectator);
     check_layout(&watcher, &["chronicle", "ballot"]);
-    assert_eq!(watcher.public_state["sealed_by"], json!(["p1"]));
-    assert_eq!(watcher.public_state["votes"], json!([]));
+    assert!(watcher.public_state.get("sealed_by").is_none());
+    assert!(watcher.public_state.get("votes").is_none());
     assert!(watcher.allowed_actions.is_empty());
     assert_eq!(watcher.private_state, json!({}));
     for i in 2..=5 {
@@ -342,7 +346,7 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     let next = game.view("watch", ViewerAccess::Spectator);
     check_layout(&next, &["chronicle"]);
     assert_eq!(next.public_state["missions"][0]["fails"], 0);
-    assert_eq!(next.public_state["sealed_by"], json!([]));
+    assert!(next.public_state.get("sealed_by").is_none());
 }
 
 #[test]
@@ -455,7 +459,7 @@ fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
             .map(|p| &p.actor_id)
             .collect();
         let view = g.view(id, ViewerAccess::Player);
-        assert_eq!(view.private_state["sightings"], json!(expected));
+        assert_eq!(view.private_state.get("sightings").cloned().unwrap_or(json!([])), json!(expected));
         assert_eq!(view.private_state["role_id"], role.id());
         assert!(view.ui_directives.iter().any(|d| matches!(
             d,
@@ -471,8 +475,6 @@ fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
                     targets: vec![id.into()]
                 }
             && e.payload["sightings"] == json!(expected)));
-        let ctx = b.context(&viewer(id, ViewerAccess::Player));
-        assert_eq!(ctx["private_state"], view.private_state);
         let spec = g.view(id, ViewerAccess::Spectator);
         assert_eq!(spec.private_state, json!({}));
         assert_eq!(spec.public_state, view.public_state);
@@ -484,10 +486,6 @@ fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
                 .any(|d| matches!(d, UiDirective::SecretDrawer { .. }))
         );
         assert!(spec.public_state.get("revealed_roles").is_none());
-        assert_eq!(
-            b.context(&viewer(id, ViewerAccess::Spectator))["private_state"],
-            json!({})
-        );
     }
     for access in [
         ViewerAccess::GameMaster,
@@ -536,6 +534,13 @@ fn proposal_checks_cardinality_uniqueness_and_turn_and_council_rotates() {
     for i in 0..6 {
         let speaker = b.seats[(b.leader + i) % 6].actor_id.clone();
         assert_eq!(g.state.phase.active_speaker_id, Some(speaker.clone()));
+        let speak_offer = g
+            .view(&speaker, ViewerAccess::Player)
+            .allowed_actions
+            .into_iter()
+            .find(|a| a.action_type == "speak")
+            .unwrap();
+        assert_eq!(speak_offer.payload_schema["x-channel"], "turn");
         assert!(!g.valid(&speaker, &action("speak", json!({"content":"  "}))));
         let out = g.step(
             &speaker,
@@ -547,6 +552,12 @@ fn proposal_checks_cardinality_uniqueness_and_turn_and_council_rotates() {
             out.events
                 .iter()
                 .any(|e| e.event_type == "player_spoke" && e.visibility == VisibilityScope::Public)
+        );
+        assert!(
+            g.view(&speaker, ViewerAccess::Player)
+                .public_state
+                .get("speeches")
+                .is_none()
         );
     }
     assert_eq!(g.board().stage, Stage::TeamVote);
@@ -654,21 +665,9 @@ fn two_hidden_ballots_are_indistinguishable_until_their_proper_reveal() {
     ] {
         let events = visible(&a1.events, id);
         assert_eq!(events, visible(&b1.events, id));
-        let cues = presentation::project(&viewer(id, access), &events)
-            .unwrap()
-            .cues;
-        assert_eq!(cues.len(), 1);
-        assert_eq!(cues[0].face, Some(CardFace::Down));
-        assert_eq!(
-            cues[0].subject,
-            Some(MotionSubject::asset("quest-back", None))
-        );
-        assert_eq!(cues[0].from, Some(BoardAnchor::seat(&evil[0])));
-        assert_eq!(cues[0].to, Some(BoardAnchor::pile("urn")));
-        assert_eq!(
-            a.board().context(&viewer(id, access)),
-            b.board().context(&viewer(id, access))
-        );
+        assert!(events.is_empty());
+        assert!(presentation::project(&viewer(id, access), &events).is_none());
+        assert_eq!(a.view(id, access), b.view(id, access));
     }
     let hand_id = actions::hand_instance(&evil[0], "fail");
     assert!(before.ui_directives.iter().any(|d|matches!(d,UiDirective::TableScene{zones,..} if zones.iter().flat_map(|z|&z.cards).any(|c|c.instance_id.as_ref()==Some(&hand_id) && c.pick.as_ref().is_some_and(|p|p.value=="fail")))));
@@ -692,8 +691,8 @@ fn two_hidden_ballots_are_indistinguishable_until_their_proper_reveal() {
         &visible(&a2.events, "watch"),
     )
     .unwrap();
-    assert_eq!(last.cues[1].to, Some(BoardAnchor::instance("quest-1")));
-    assert_eq!(last.cues[1].group, 1);
+    assert_eq!(last.cues[0].to, Some(BoardAnchor::instance("quest-1")));
+    assert_eq!(last.cues[0].group, 0);
 }
 
 #[test]

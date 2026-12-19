@@ -206,10 +206,7 @@ impl Board {
                     panel_id: "ballot".into(),
                 });
             }
-            children.push(UiDirective::ActionBar);
             ui.push(UiDirective::Row { children });
-        } else {
-            ui.push(UiDirective::ActionBar);
         }
         let actions = if allowed {
             self.offers(&viewer.viewer_id, &mut ui)

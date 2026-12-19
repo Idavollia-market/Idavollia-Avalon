@@ -1,5 +1,5 @@
 /** 圆桌面板通信。各页面独立登记消息监听，向宿主报告内容高度。 */
-function connectPanel(onView, onResult) {
+function connectPanel(onView) {
   const main = document.querySelector('main')
   let lastHeight = 0
   function reportHeight() {
@@ -14,8 +14,6 @@ function connectPanel(onView, onResult) {
     if (source !== parent || !data) return
     if (data.type === 'view_sync' && data.view) {
       onView(data.view, data.read_only !== false)
-    } else if (data.type === 'action_result' && onResult) {
-      onResult(data)
     }
   })
   new ResizeObserver(reportHeight).observe(main)

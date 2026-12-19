@@ -268,22 +268,17 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     fn check_layout(view: &ProjectedView, panels: &[&str]) {
         let ui = &view.ui_directives;
         assert!(matches!(ui[0], UiDirective::TableScene { .. }));
-        let expected = if panels.is_empty() {
-            json!({"component":"action_bar"})
-        } else {
-            let mut children: Vec<_> = panels
+        if !panels.is_empty() {
+            let children: Vec<_> = panels
                 .iter()
                 .map(|id| json!({"component":"sandbox_panel","panel_id":id}))
                 .collect();
-            children.push(json!({"component":"action_bar"}));
-            json!({"component":"row","children":children})
-        };
-        assert_eq!(serde_json::to_value(&ui[1]).unwrap(), expected);
-        assert_eq!(
-            serde_json::from_value::<UiDirective>(expected).unwrap(),
-            ui[1]
-        );
-        assert!(ui[2..].iter().all(|d| matches!(
+            let expected = json!({"component":"row","children":children});
+            assert_eq!(serde_json::to_value(&ui[1]).unwrap(), expected);
+            assert_eq!(serde_json::from_value::<UiDirective>(expected).unwrap(), ui[1]);
+        }
+        let start = if panels.is_empty() { 1 } else { 2 };
+        assert!(ui[start..].iter().all(|d| matches!(
             d,
             UiDirective::SecretDrawer { .. } | UiDirective::TargetSelector { .. }
         )));

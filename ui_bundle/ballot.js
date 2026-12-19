@@ -1,20 +1,19 @@
-/** 收票处。仅展示本人回执，依据本席已获准的牌桌点选项提交密封票。 */
+/** 收票处。仅展示本人回执，依据本席已获准的牌桌点选项预填密封票。 */
 const ballot = document.getElementById('ballot')
 const fields = ballot.querySelector('fieldset')
 const choices = document.getElementById('choices')
-const seal = document.getElementById('seal')
 const receipts = document.getElementById('receipts')
 const feedback = document.getElementById('feedback')
 let offer
 let phaseSeq
 let grantKey
-let pending
-let serial = 0
-
-function syncControls() {
-  fields.disabled = Boolean(pending)
-  seal.disabled = !offer || Boolean(pending) || !choices.querySelector('input:checked')
-}
+const ballotDraft = window.connectDraft((state, message) => {
+  fields.disabled = !!state.busy
+  for (const radio of choices.querySelectorAll('input')) {
+    radio.checked = state.action_type === offer?.action_type && radio.value === state.payload?.choice
+  }
+  feedback.textContent = message
+})
 
 function showBallot(view, readOnly) {
   const mission = view.phase === 'quest'
@@ -42,7 +41,6 @@ function showBallot(view, readOnly) {
   const key = JSON.stringify([view.room_id, view.viewer_id, phaseSeq, kind, cards.map(card => card.pick.value)])
   if (key !== grantKey) {
     grantKey = key
-    pending = undefined
     feedback.textContent = ''
     choices.replaceChildren(...cards.map(card => {
       const label = document.createElement('label')
@@ -55,31 +53,13 @@ function showBallot(view, readOnly) {
     }))
   }
   ballot.hidden = !cards.length
-  syncControls()
+  fields.disabled = ballotDraft.busy
 }
 
-ballot.addEventListener('change', syncControls)
-// WebView2 沙盒禁用表单提交，按钮通过宿主的消息协议交票。
-seal.addEventListener('click', () => {
+ballot.addEventListener('change', () => {
   const choice = choices.querySelector('input:checked')?.value
-  if (ballot.hidden || !offer || pending || !offer.payload_schema.properties.choice.enum.includes(choice)) return
-  pending = 'ballot-' + (++serial)
-  syncControls()
-  feedback.textContent = '正在密封提交…'
-  parent.postMessage({
-    type: 'action_submit', request_id: pending, action_type: offer.action_type,
-    payload: { choice }, expected_phase_seq: phaseSeq,
-  }, '*')
+  if (ballot.hidden || !offer || !offer.payload_schema.properties.choice.enum.includes(choice)) return
+  ballotDraft.update(offer.action_type, { choice })
 })
 
-connectPanel(showBallot, result => {
-  if (!pending || result.request_id !== pending) return
-  // 成功后保持锁定，直到权威投影移除本席的交票动作。
-  if (result.ok) {
-    feedback.textContent = '已提交，等待收票回执。'
-  } else {
-    pending = undefined
-    feedback.textContent = result.error || '交票失败，请重试。'
-    syncControls()
-  }
-})
+connectPanel(showBallot)

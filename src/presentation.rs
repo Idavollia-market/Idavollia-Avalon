@@ -7,7 +7,7 @@ pub(super) fn project(viewer: &ViewerContext, events: &[GameEvent]) -> Option<Pr
     let mut batch = PresentationBuilder::new(events.last()?.seq.to_string());
     for e in events {
         match e.event_type.as_str() {
-            "team_proposed" => {
+            "team_proposed" | "team_revised" => {
                 for id in e.payload["team"]
                     .as_array()?
                     .iter()

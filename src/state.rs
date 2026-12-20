@@ -1,6 +1,7 @@
 //! 阿瓦隆权威局面。保存席次、当前密封票与公开历史，统一计算行动资格、轮换和胜负。
 
 use crate::cards::{Options, Role, fails_needed, quests};
+use crate::discussion::Discussion;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     format,
@@ -16,6 +17,10 @@ use serde_json::Value;
 pub(super) enum Stage {
     Propose,
     Council,
+    Raising,
+    Debate,
+    Reply,
+    Finalize,
     TeamVote,
     Quest,
     Assassination,
@@ -27,6 +32,10 @@ impl Stage {
         match self {
             Self::Propose => "propose",
             Self::Council => "council",
+            Self::Raising => "raising",
+            Self::Debate => "debate",
+            Self::Reply => "reply",
+            Self::Finalize => "finalize",
             Self::TeamVote => "team_vote",
             Self::Quest => "quest",
             Self::Assassination => "assassination",
@@ -55,12 +64,6 @@ pub(super) struct QuestResult {
     pub succeeded: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Speech {
-    pub actor_id: String,
-    pub content: String,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Board {
     pub room: String,
@@ -72,8 +75,8 @@ pub(super) struct Board {
     pub leader: usize,
     pub rejects: usize,
     pub team: Vec<String>,
-    pub speeches: Vec<Speech>,
-    pub spoken: usize,
+    pub discussion: Discussion,
+    pub assassin_speakers: BTreeSet<String>,
     pub ballots: BTreeMap<String, bool>,
     pub votes: Vec<TeamVote>,
     pub missions: Vec<QuestResult>,
@@ -119,8 +122,8 @@ impl Board {
             leader: 0,
             rejects: 0,
             team: Vec::new(),
-            speeches: Vec::new(),
-            spoken: 0,
+            discussion: Discussion::default(),
+            assassin_speakers: BTreeSet::new(),
             ballots: BTreeMap::new(),
             votes: Vec::new(),
             missions: Vec::new(),
@@ -159,12 +162,9 @@ impl Board {
 
     pub fn phase(&self) -> Phase {
         let actor = match self.stage {
-            Stage::Propose => Some(self.leader_id()),
-            Stage::Council => Some(
-                self.seats[(self.leader + self.spoken) % self.seats.len()]
-                    .actor_id
-                    .as_str(),
-            ),
+            Stage::Propose | Stage::Finalize => Some(self.leader_id()),
+            Stage::Council | Stage::Debate => self.discussion.queue.front().map(String::as_str),
+            Stage::Reply => self.discussion.respondent.as_deref(),
             _ => None,
         };
         Phase {
@@ -187,13 +187,13 @@ impl Board {
             return false;
         };
         match self.stage {
+            Stage::Raising => self.discussion.waiting_for(actor),
             Stage::TeamVote => !self.ballots.contains_key(actor),
             Stage::Quest => {
                 self.team.iter().any(|id| id == actor) && !self.ballots.contains_key(actor)
             }
             Stage::Assassination => {
-                *role == Role::Assassin
-                    || (role.evil() && !self.speeches.iter().any(|s| s.actor_id == actor))
+                *role == Role::Assassin || (role.evil() && !self.assassin_speakers.contains(actor))
             }
             _ => false,
         }
@@ -220,8 +220,7 @@ impl Board {
     pub fn next_leader(&mut self) {
         self.leader = (self.leader + 1) % self.seats.len();
         self.team.clear();
-        self.speeches.clear();
-        self.spoken = 0;
+        self.discussion = Discussion::default();
         self.stage = Stage::Propose;
     }
 

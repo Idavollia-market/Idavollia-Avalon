@@ -2,18 +2,40 @@
 
 use crate::{
     cards::{Role, Switch},
-    state::{Board, QuestResult, Speech, Stage, TeamVote},
+    discussion::Hand,
+    state::{Board, QuestResult, Stage, TeamVote},
 };
 use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 use plugin_sdk::{PluginRng, abi::*};
 use serde_json::{Value, json};
 
-pub(super) const MAX_SPEECH: usize = 400;
+pub(super) const MAX_SPEECH: usize = 300;
+pub(super) const MAX_REPLY: usize = 200;
+
+impl Stage {
+    pub fn speech_limit(self) -> usize {
+        match self {
+            Self::Reply => MAX_REPLY,
+            Self::Assassination => 400,
+            _ => MAX_SPEECH,
+        }
+    }
+}
+
+fn speech_text(value: &Value, stage: Stage) -> Result<String, &'static str> {
+    let content = value.as_str().unwrap_or("").trim();
+    if content.is_empty() || content.chars().count() > stage.speech_limit() {
+        return Err("请填写非空正文，且不要超过本次发言的字数上限。");
+    }
+    Ok(content.into())
+}
 
 #[derive(Debug)]
 pub(super) enum Action {
     Propose(Vec<String>),
-    Speak(String),
+    Finalize(Option<Vec<String>>),
+    Hand(Hand),
+    Speak(String, Option<String>),
     Pass,
     Vote(bool),
     Mission(bool),
@@ -29,7 +51,7 @@ pub(super) fn public_event(kind: &str, actor: Option<&str>, payload: Value) -> N
     }
 }
 
-fn personal_event(kind: &str, actor: &str, payload: Value) -> NewEvent {
+pub(super) fn personal_event(kind: &str, actor: &str, payload: Value) -> NewEvent {
     NewEvent {
         visibility: VisibilityScope::Players {
             targets: vec![actor.into()],
@@ -56,7 +78,7 @@ impl Board {
                 .ok_or("请只填写本动作指定的字段。")
         };
         match (self.stage, action.action_type.as_str()) {
-            (Stage::Propose, "propose") => {
+            (Stage::Propose, "propose") | (Stage::Finalize, "revise_team") => {
                 let targets = field("target_ids")?
                     .as_array()
                     .ok_or("请在牌桌上点选队员。")?;
@@ -70,20 +92,51 @@ impl Board {
                 if targets.len() != self.team_size() || team.len() != targets.len() {
                     return Err("请按本次任务人数，选择互不重复的参战席位。");
                 }
-                Ok(Action::Propose(team))
+                if self.stage == Stage::Propose {
+                    Ok(Action::Propose(team))
+                } else {
+                    Ok(Action::Finalize(Some(team)))
+                }
             }
-            (Stage::Council, "pass") if payload.is_empty() => Ok(Action::Pass),
-            (Stage::Council | Stage::Assassination, "speak") => {
-                if self.stage == Stage::Assassination
-                    && self.speeches.iter().any(|s| s.actor_id == actor)
-                {
+            (Stage::Finalize, "confirm_team") if payload.is_empty() => Ok(Action::Finalize(None)),
+            (Stage::Raising, kind) if payload.is_empty() => match kind {
+                "request_floor" => Ok(Action::Hand(Hand::Request)),
+                "decline_floor" => Ok(Action::Hand(Hand::Decline)),
+                "finish_discussion" => Ok(Action::Hand(Hand::Finish)),
+                _ => Err("请选择举手、暂不发言或结束举手。"),
+            },
+            (Stage::Council | Stage::Debate | Stage::Reply, "pass") if payload.is_empty() => {
+                Ok(Action::Pass)
+            }
+            (Stage::Council | Stage::Debate, "challenge") if payload.len() == 2 => {
+                let id = payload
+                    .get("target_id")
+                    .and_then(Value::as_str)
+                    .ok_or("请点名一名玩家。")?;
+                if !self.challenge_targets(actor).iter().any(|t| t == id) {
+                    return Err("请选择仍可回应的其他席位，并确认还有质询和回应名额。");
+                }
+                let text = speech_text(payload.get("content").ok_or("请填写质询。")?, self.stage)?;
+                Ok(Action::Speak(text, Some(id.into())))
+            }
+            (
+                Stage::Council
+                | Stage::Debate
+                | Stage::Reply
+                | Stage::Finalize
+                | Stage::Assassination,
+                "speak",
+            ) => {
+                if self.stage == Stage::Assassination && self.assassin_speakers.contains(actor) {
                     return Err("本席已经参与过终局商议。");
                 }
-                let content = field("content")?.as_str().unwrap_or("").trim();
-                if content.is_empty() || content.chars().count() > MAX_SPEECH {
-                    return Err("请填写 1–400 字的公开发言。");
+                if self.stage == Stage::Finalize && self.discussion.summarized {
+                    return Err("已经总结过，请确认或调整队伍。");
                 }
-                Ok(Action::Speak(content.into()))
+                Ok(Action::Speak(
+                    speech_text(field("content")?, self.stage)?,
+                    None,
+                ))
             }
             (Stage::TeamVote, "vote") => match field("choice")?.as_str() {
                 Some("approve") => Ok(Action::Vote(true)),
@@ -124,7 +177,9 @@ impl Board {
                     .collect();
                 ("propose", json!({"target_ids": team}))
             }
-            Stage::Council => ("pass", json!({})),
+            Stage::Council | Stage::Debate | Stage::Reply => ("pass", json!({})),
+            Stage::Raising => ("decline_floor", json!({})),
+            Stage::Finalize => ("confirm_team", json!({})),
             Stage::TeamVote => ("vote", json!({"choice": "approve"})),
             Stage::Quest => ("mission", json!({"choice": "success"})),
             Stage::Assassination if self.roles[actor] == Role::Assassin => (
@@ -193,32 +248,43 @@ impl Board {
         match action {
             Action::Propose(team) => {
                 self.team = team;
-                self.stage = Stage::Council;
-                self.spoken = 0;
-                self.speeches.clear();
+                self.begin_council();
                 events.push(public_event(
                     "team_proposed",
                     Some(actor),
                     json!({"round": self.round, "team": self.team}),
                 ));
             }
-            Action::Speak(content) => {
-                events.push(public_event(
-                    "player_spoke",
-                    Some(actor),
-                    json!({"content": content}),
-                ));
-                self.speeches.push(Speech {
-                    actor_id: actor.into(),
-                    content,
-                });
-                if self.stage == Stage::Council {
-                    self.pass_floor();
+            Action::Hand(hand) => self.collect_hand(actor, hand, &mut events),
+            Action::Finalize(team) => {
+                let kind = if let Some(team) = team {
+                    self.team = team;
+                    "team_revised"
+                } else {
+                    "team_confirmed"
+                };
+                self.stage = Stage::TeamVote;
+                self.discussion = Default::default();
+                events.push(public_event(kind, Some(actor), json!({"round":self.round, "team":self.team, "summary":format!("最终队伍为{}。", self.seat_list(&self.team))})));
+            }
+            Action::Speak(content, target) => {
+                let payload = if let Some(id) = &target {
+                    json!({"content": format!("质询{}：{content}", self.seat_label(id)), "target_id":id})
+                } else {
+                    json!({"content":content})
+                };
+                events.push(public_event("player_spoke", Some(actor), payload));
+                match self.stage {
+                    Stage::Assassination => {
+                        self.assassin_speakers.insert(actor.into());
+                    }
+                    Stage::Finalize => self.discussion.summarized = true,
+                    _ => self.advance_floor(actor, true, target),
                 }
             }
             Action::Pass => {
                 events.push(public_event("floor_passed", Some(actor), json!({})));
-                self.pass_floor();
+                self.advance_floor(actor, false, None);
             }
             Action::Vote(approve) => {
                 let asset = if approve { "approve" } else { "reject" };
@@ -254,13 +320,6 @@ impl Board {
             }
         }
         events
-    }
-
-    fn pass_floor(&mut self) {
-        self.spoken += 1;
-        if self.spoken == self.seats.len() {
-            self.stage = Stage::TeamVote;
-        }
     }
 
     /// 回执及入箱演出仅通知本人，收齐后才公开结果。
@@ -319,7 +378,6 @@ impl Board {
             self.finish(true, "three_failed_quests", "三次任务失败，邪恶阵营获胜。");
         } else if successes == 3 {
             self.stage = Stage::Assassination;
-            self.speeches.clear();
             events.push(public_event("assassination_opened", None, json!({})));
         } else {
             self.round += 1;

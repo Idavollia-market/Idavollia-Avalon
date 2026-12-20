@@ -1,8 +1,8 @@
 //! 阿瓦隆视角裁剪。真人界面与 AI 共用公开局面、认人信息和行动资格。
 
 use crate::{
-    actions::MAX_SPEECH,
     cards::{Role, quests},
+    discussion::{Hand, ROUNDS},
     state::{Board, Stage},
 };
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
@@ -25,10 +25,41 @@ impl Board {
                 self.rejects
             ),
             Stage::Council => format!(
-                "提名队伍：{}。从队长起依次发言，可直接过麦。",
+                "初选队伍为{}。从队长起依次发言、点名质询或过麦。",
                 self.seat_list(&self.team)
             ),
-            Stage::TeamVote => format!("全员对 {leader} 的队伍密投，平票否决。"),
+            Stage::Raising => format!(
+                "第 {}/{ROUNDS} 轮举手。请同时选择，收齐后公布顺序。全桌还可发言 {} 次。",
+                self.discussion.round,
+                self.remaining()
+            ),
+            Stage::Debate => {
+                let order = self
+                    .discussion
+                    .queue
+                    .iter()
+                    .filter_map(|id| self.seats.iter().find(|p| p.actor_id == *id))
+                    .map(|p| format!("{}号", p.seat_no))
+                    .collect::<Vec<_>>()
+                    .join(" → ");
+                format!(
+                    "第 {} 轮辩论，还可发言 {} 次。{order}",
+                    self.discussion.round,
+                    self.remaining()
+                )
+            }
+            Stage::Reply => format!(
+                "请回应{}的质询，限 200 字，可过麦。",
+                self.seat_label(self.discussion.last.as_deref().unwrap_or_default())
+            ),
+            Stage::Finalize if self.discussion.summarized => {
+                format!("{leader} 已总结，请确认原队或重新选人。")
+            }
+            Stage::Finalize => format!("{leader} 可先总结一次，再确认原队或重新选人。"),
+            Stage::TeamVote => format!(
+                "最终队伍为{}。全员密投，平票否决。",
+                self.seat_list(&self.team)
+            ),
             Stage::Quest => format!(
                 "远征队秘密交牌，至少 {} 张失败牌才会失败。",
                 self.fail_threshold()
@@ -68,7 +99,7 @@ impl Board {
             .collect()
     }
 
-    /// 公共区只收录已经揭晓的表决与匿名任务结果。
+    /// 举手阶段不投影已提交人数及选择，以免打断并行决策。
     pub fn public_state(&self) -> Value {
         let mut public = json!({
             "summary": self.summary(), "lineup": self.lineup(), "quest_sizes": quests(self.seats.len()),
@@ -77,6 +108,14 @@ impl Board {
             "votes": self.votes,
             "missions": self.missions,
         });
+        if matches!(
+            self.stage,
+            Stage::Council | Stage::Raising | Stage::Debate | Stage::Reply
+        ) {
+            let d = &self.discussion;
+            public["discussion"] = json!({"round":d.round, "remaining":self.remaining(),
+                "queue":d.queue, "last_speaker":d.last});
+        }
         if self.stage == Stage::Finished {
             public["revealed_roles"] = json!(self.revealed());
             public["victory"] = json!(self.outcome);
@@ -116,7 +155,8 @@ impl Board {
         // 公开阵容只有牌种和数量，私有投影单独表达本席持有的身份与阵营。
         let mut data = json!({"role_id": format!("held:{}",role.id()), "role_name": format!("你的身份是{}",role.label()), "team_id": format!("member:{}",role.side()),
             "sight_label": role.sight_label(), "sightings": self.sightings(&viewer.viewer_id, role),
-            "own_ballot": self.ballots.get(&viewer.viewer_id)});
+            "own_ballot": self.ballots.get(&viewer.viewer_id),
+            "own_hand": self.discussion.hands.get(&viewer.viewer_id)});
         data.as_object_mut().unwrap().retain(|key, value| {
             !value.is_null()
                 && !(matches!(key.as_str(), "sightings")
@@ -159,6 +199,18 @@ impl Board {
                 },
                 asset_id: None,
             });
+            if let Some(hand) = self.discussion.hands.get(&viewer.viewer_id) {
+                entries.push(SecretEntry {
+                    label: "本轮举手".into(),
+                    content: match hand {
+                        Hand::Request => "已申请发言",
+                        Hand::Decline => "本轮不发言",
+                        Hand::Finish => "本次提名不再举手",
+                    }
+                    .into(),
+                    asset_id: None,
+                });
+            }
             if let Some(&yes) = self.ballots.get(&viewer.viewer_id) {
                 let selection = match (self.stage, yes) {
                     (Stage::Quest, true) => "成功",
@@ -231,17 +283,37 @@ impl Board {
 
     fn offers(&self, actor: &str, ui: &mut Vec<UiDirective>) -> Vec<AllowedAction> {
         match self.stage {
-            Stage::Propose => {
+            Stage::Propose | Stage::Finalize => {
                 let ids = self.seats.iter().map(|p| p.actor_id.clone()).collect();
-                vec![target(
-                    ui,
-                    "propose",
-                    "提名远征队",
-                    ids,
-                    self.team_size() as u32,
-                )]
+                let size = self.team_size() as u32;
+                if self.stage == Stage::Propose {
+                    return vec![target(ui, "propose", "提名远征队", ids, size)];
+                }
+                let mut actions = vec![
+                    empty("confirm_team", "确认原队"),
+                    target(ui, "revise_team", "改队并交付表决", ids, size),
+                ];
+                if !self.discussion.summarized {
+                    actions.push(speech(self.stage));
+                }
+                actions
             }
-            Stage::Council => vec![speech(), empty("pass", "过麦")],
+            Stage::Raising => vec![
+                empty("request_floor", "举手发言"),
+                empty("decline_floor", "本轮不发言"),
+                empty("finish_discussion", "本次不再举手"),
+            ],
+            Stage::Council | Stage::Debate | Stage::Reply => {
+                let mut actions = vec![speech(self.stage), empty("pass", "过麦")];
+                let ids = self.challenge_targets(actor);
+                if !ids.is_empty() {
+                    let mut challenge = target(ui, "challenge", "点名质询", ids, 1);
+                    challenge.payload_schema["properties"]["content"] = content_schema(self.stage);
+                    challenge.payload_schema["required"] = json!(["target_id", "content"]);
+                    actions.push(challenge);
+                }
+                actions
+            }
             Stage::TeamVote | Stage::Quest => {
                 let (kind, label) = if self.stage == Stage::Quest {
                     ("mission", "交任务牌")
@@ -267,8 +339,8 @@ impl Board {
                         1,
                     ));
                 }
-                if !self.speeches.iter().any(|s| s.actor_id == actor) {
-                    actions.push(speech());
+                if !self.assassin_speakers.contains(actor) {
+                    actions.push(speech(self.stage));
                 }
                 actions
             }
@@ -293,13 +365,17 @@ fn offer(kind: &str, label: &str, key: &str, field: Value) -> AllowedAction {
     }
 }
 
-fn speech() -> AllowedAction {
-    let mut action = offer(
-        "speak",
-        "公开发言",
-        "content",
-        json!({"title":"发言内容","type":"string","minLength":1,"maxLength":MAX_SPEECH}),
-    );
+fn content_schema(stage: Stage) -> Value {
+    json!({"title":"发言内容","type":"string","minLength":1,"maxLength":stage.speech_limit()})
+}
+
+fn speech(stage: Stage) -> AllowedAction {
+    let label = match stage {
+        Stage::Reply => "回应质询",
+        Stage::Finalize => "队长总结",
+        _ => "公开发言",
+    };
+    let mut action = offer("speak", label, "content", content_schema(stage));
     action.payload_schema["x-channel"] = json!("turn");
     action
 }

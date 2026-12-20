@@ -3,6 +3,10 @@
   "phase_labels": {
     "propose": "队长提名",
     "council": "圆桌议事",
+    "raising": "同时举手",
+    "debate": "自由辩论",
+    "reply": "优先回应",
+    "finalize": "队长归票",
     "team_vote": "组队表决",
     "quest": "圣杯试炼",
     "assassination": "刺客指认",
@@ -19,9 +23,18 @@
         ]
       },
       {
-        "heading": "提名、议事与组队表决",
+        "heading": "初选与圆桌讨论",
         "paragraphs": [
-          "随机选出首任队长。队长按任务板所需人数点选席位，可以包含自己，也可以留在桌边。提名后从队长起轮流公开发言，发言或过麦均会把话筒交给下一席。",
+          "首任队长随机产生。队长按任务板所需人数初选队伍，可以包含自己。全员从队长开始按座号发言一次，可以过麦。队长可以在首轮说明组队理由。",
+          "轮到你发言时，可以在回合发言里说话，也可以选「点名质询」，点选另一席并填写问题。对方立即回应或过麦，回应时不能再质询。首轮的正常发言机会保留。",
+          "首轮后最多举手两轮。所有人同时选择，收齐才公布队列。从上一位发言者的下家开始按座号排队。选「本轮不发言」仍可在下一轮举手，选「本次不再举手」仍可回应质询。无人举手或只有刚发言的人举手时归票。",
+          "每次提名，每人最多举手发言两次、点名质询两次、回应两次。普通发言和质询限 300 字，回应限 200 字。全桌额外发言上限为人数的 1.5 倍向上取整，包含首轮回应和辩论，过麦不计。自由辩论不连麦，刚回应的人排到其他人之后，没有其他人就结束本轮。"
+        ]
+      },
+      {
+        "heading": "队长归票与组队表决",
+        "paragraphs": [
+          "队长可先总结一次，也可直接确认原队或重新点选完整队伍。改队后立即表决，不再讨论。",
           "包括队长在内的所有人各密封一张组队票。收齐后同时公布每人的赞成或反对，赞成必须严格过半。未通过就顺时针更换队长重组。同一项任务连续五次组队未通过，邪恶方立即获胜。通过后否决计数清零。"
         ]
       },
@@ -68,6 +81,12 @@
     "actions": {
       "mission": { "icon": "dock-shield" },
       "propose": { "icon": "dock-flag" },
+      "challenge": { "icon": "dock-sword" },
+      "request_floor": { "icon": "dock-flag" },
+      "decline_floor": { "icon": "dock-next" },
+      "finish_discussion": { "icon": "dock-next" },
+      "confirm_team": { "icon": "dock-ballot" },
+      "revise_team": { "icon": "dock-flag" },
       "vote": { "icon": "dock-ballot" },
       "assassinate": { "icon": "dock-sword" },
       "pass": {
@@ -107,6 +126,8 @@
       "component": "target_selector",
       "action_types": [
         "propose",
+        "challenge",
+        "revise_team",
         "assassinate"
       ]
     },

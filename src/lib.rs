@@ -8,6 +8,7 @@ extern crate std;
 
 mod actions;
 mod cards;
+mod discussion;
 mod presentation;
 mod state;
 mod table;
@@ -79,7 +80,7 @@ impl AtpPlugin for Avalon {
                 Err(message) => ValidationResult::Invalid {
                     code: "illegal_action".into(),
                     message: message.into(),
-                    hint: Some("组队请按本轮人数选择互异席位。密投只选一次，正义队员执行任务只能交成功牌。".into()),
+                    hint: Some("请按当前阶段提供的动作与可选席位提交。".into()),
                 },
             },
         )
@@ -99,7 +100,8 @@ impl AtpPlugin for Avalon {
         let phase = board.phase();
         let reenter_phase = phase.name == state.phase.name
             && phase.round_num == state.phase.round_num
-            && phase.active_speaker_id != state.phase.active_speaker_id;
+            && (phase.active_speaker_id != state.phase.active_speaker_id
+                || board.stage == state::Stage::Finalize);
         state.phase = phase;
         state.data = board.encode()?;
         Ok(ApplyActionOutput {

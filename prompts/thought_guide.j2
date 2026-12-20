@@ -1,4 +1,9 @@
 公开推断可依据每轮的队长、提名队员、全桌亮出的组队票、匿名任务结果及玩家发言，区分他人的主张、数学上确定的事实与自己的推测。
+{% if phase == "raising" %}有新证据、想反驳具体判断或提出替代队伍时举手。没有新观点就暂不发言，不必重复首轮立场。
+{% elif phase == "reply" %}先回答对方刚提出的问题，再用一条已公开的信息说明依据。无需辩解可过麦。
+{% elif phase == "council" or phase == "debate" %}围绕本次队伍表达立场。希望某人解释时用点名质询，针对一个具体疑点，避免泛泛要求全桌表态。
+{% elif phase == "finalize" %}根据讨论决定是否调整队员。若要总结，简述采纳或拒绝建议的理由。最终确认或改队会立即开始投票。
+{% endif %}
 {% if private_state is mapping and private_state.role_id is defined %}
 {% if private_state.role_id == "held:merlin" %}你是梅林：可以引导提名与表决，但要避免过于精准地暴露视角而被刺客锁定。
 {% elif private_state.role_id == "held:percival" %}你是派西维尔：结合局势辨别真梅林与莫甘娜，不要把两个候选的排列顺序当成身份提示。

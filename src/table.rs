@@ -87,11 +87,8 @@ impl Board {
 
     fn quest_card(&self, round: u32, size: usize) -> TableCard {
         let result = self.missions.iter().find(|q| q.round == round);
-        let current = round == self.round
-            && matches!(
-                self.stage,
-                Stage::Propose | Stage::Council | Stage::TeamVote | Stage::Quest
-            );
+        let current =
+            round == self.round && !matches!(self.stage, Stage::Assassination | Stage::Finished);
         let threshold = fails_needed(self.seats.len(), round);
         let (asset, status, mut detail) = if let Some(q) = result {
             let (suffix, status) = if q.succeeded {

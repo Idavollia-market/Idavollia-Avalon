@@ -148,13 +148,22 @@ impl Game {
             .unwrap()
     }
 
-    fn start_vote(&mut self, team: Vec<String>) {
+    fn open_raising(&mut self, team: Vec<String>) {
         let leader = self.state.phase.active_speaker_id.clone().unwrap();
         self.step(&leader, "propose", json!({"target_ids":team}));
         while self.board().stage == Stage::Council {
             let speaker = self.state.phase.active_speaker_id.clone().unwrap();
             self.step(&speaker, "pass", json!({}));
         }
+    }
+
+    fn start_vote(&mut self, team: Vec<String>) {
+        self.open_raising(team);
+        let leader = self.board().leader_id().to_owned();
+        for p in self.board().seats {
+            self.step(&p.actor_id, "decline_floor", json!({}));
+        }
+        self.step(&leader, "confirm_team", json!({}));
     }
 
     fn vote(&mut self, approve: usize) -> ApplyActionOutput {
@@ -378,6 +387,10 @@ fn route_art_matches_every_table_and_sealed_votes_stay_off_the_route() {
             for stage in [
                 Stage::Propose,
                 Stage::Council,
+                Stage::Raising,
+                Stage::Debate,
+                Stage::Reply,
+                Stage::Finalize,
                 Stage::TeamVote,
                 Stage::Quest,
             ] {
@@ -579,8 +592,250 @@ fn proposal_checks_cardinality_uniqueness_and_turn_and_council_rotates() {
                 .is_none()
         );
     }
-    assert_eq!(g.board().stage, Stage::TeamVote);
+    assert_eq!(g.board().stage, Stage::Raising);
     assert!(g.state.phase.active_speaker_id.is_none());
+}
+
+/// 以队长为起点的座次，测试不依赖发牌种子产生的具体队长。
+fn order(g: &Game) -> Vec<String> {
+    let b = g.board();
+    b.seats
+        .iter()
+        .cycle()
+        .skip(b.leader)
+        .take(b.seats.len())
+        .map(|s| s.actor_id.clone())
+        .collect()
+}
+
+#[test]
+fn sealed_hands_keep_other_views_stable_and_never_depend_on_arrival_order() {
+    let mut g = Game::deal(6, 15);
+    let p = order(&g);
+    g.open_raising(p[..2].to_vec());
+    assert_eq!(g.state.phase.floor_mode, FloorMode::Concurrent);
+    let mut reverse = g.clone();
+    let before = g.view(&p[0], ViewerAccess::Player);
+    let public = g.view("watch", ViewerAccess::Spectator);
+    let choices = [
+        "request_floor",
+        "decline_floor",
+        "finish_discussion",
+        "request_floor",
+        "request_floor",
+        "decline_floor",
+    ];
+    for i in (1..6).rev() {
+        let out = g.step(&p[i], choices[i], json!({}));
+        assert!(visible(&out.events, &p[0]).is_empty());
+        assert_eq!(g.view(&p[0], ViewerAccess::Player), before);
+        assert_eq!(g.view("watch", ViewerAccess::Spectator), public);
+        assert!(!g.valid(&p[i], &action("request_floor", json!({}))));
+        assert!(
+            g.view(&p[i], ViewerAccess::Player)
+                .allowed_actions
+                .is_empty()
+        );
+        assert!(g.fallback(&p[i]).is_none());
+    }
+    assert_eq!(
+        g.view(&p[4], ViewerAccess::Player).private_state["own_hand"],
+        "request"
+    );
+    g.step(&p[0], choices[0], json!({}));
+    for i in 0..6 {
+        reverse.step(&p[i], choices[i], json!({}));
+    }
+    assert_eq!(g.state, reverse.state);
+    assert_eq!(
+        g.view("watch", ViewerAccess::Spectator).public_state["discussion"]["queue"],
+        json!([p[0], p[3], p[4]])
+    );
+    g.step(
+        &p[0],
+        "challenge",
+        json!({"target_id":p[3],"content":"为什么不认可这支队伍？"}),
+    );
+    assert_eq!(g.state.phase.active_speaker_id.as_ref(), Some(&p[3]));
+    g.step(
+        &p[3],
+        "speak",
+        json!({"content":"上一次他们的票型不一致。"}),
+    );
+    // 刚答完的玩家移到队尾，仍能参与本轮。
+    assert!(
+        g.step(&p[4], "speak", json!({"content":"建议保留原队。"}))
+            .reenter_phase
+    );
+    g.step(&p[3], "pass", json!({}));
+    assert_eq!(g.board().discussion.round, 2);
+    assert!(!g.valid(&p[2], &action("request_floor", json!({}))));
+    for i in [0, 1, 3, 4, 5] {
+        g.step(
+            &p[i],
+            if i == 1 {
+                "request_floor"
+            } else {
+                "decline_floor"
+            },
+            json!({}),
+        );
+    }
+    g.step(
+        &p[1],
+        "challenge",
+        json!({"target_id":p[2],"content":"同意吗？"}),
+    );
+    g.step(&p[2], "pass", json!({}));
+    assert_eq!(g.board().stage, Stage::Finalize);
+    assert_eq!(g.board().discussion.used, 4);
+}
+
+#[test]
+fn questions_interrupt_the_council_without_losing_turns_or_nesting() {
+    let mut g = Game::deal(5, 43);
+    let p = order(&g);
+    g.step(&p[0], "propose", json!({"target_ids":p[..2]}));
+    let offer = g
+        .view(&p[0], ViewerAccess::Player)
+        .allowed_actions
+        .into_iter()
+        .find(|a| a.action_type == "challenge")
+        .unwrap();
+    assert_eq!(
+        offer.payload_schema["properties"]["content"]["maxLength"],
+        300
+    );
+    assert!(offer.payload_schema.get("x-channel").is_none());
+    for payload in [
+        json!({"target_id":p[0],"content":"自己"}),
+        json!({"target_id":"watch","content":"观众"}),
+        json!({"target_id":p[4],"content":" "}),
+        json!({"target_id":p[4],"content":"人".repeat(301)}),
+        json!({"target_id":p[4],"content":"合法","extra":true}),
+    ] {
+        assert!(!g.valid(&p[0], &action("challenge", payload)));
+    }
+    for i in 0..2 {
+        let out = g.step(
+            &p[i],
+            "challenge",
+            json!({"target_id":p[4],"content":"问".repeat(300)}),
+        );
+        let events = visible(&out.events, "watch");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].payload["target_id"], p[4]);
+        assert_eq!(g.board().stage, Stage::Reply);
+        assert!(!g.valid(&p[i + 1], &action("pass", json!({}))));
+        assert!(!g.valid(
+            &p[4],
+            &action("challenge", json!({"target_id":p[2],"content":"追问"}))
+        ));
+        assert!(!g.valid(&p[4], &action("speak", json!({"content":"答".repeat(201)}))));
+        assert_eq!(g.fallback(&p[4]).unwrap().action_type, "pass");
+        g.step(&p[4], "speak", json!({"content":"答".repeat(200)}));
+        assert_eq!(g.state.phase.active_speaker_id.as_ref(), Some(&p[i + 1]));
+    }
+    assert!(!g.valid(
+        &p[2],
+        &action("challenge", json!({"target_id":p[4],"content":"第三次"}))
+    ));
+    for id in &p[2..] {
+        g.step(id, "pass", json!({}));
+    }
+    assert_eq!(g.board().remaining(), 6);
+    for id in &p {
+        g.step(id, "request_floor", json!({}));
+    }
+    g.step(
+        &p[0],
+        "challenge",
+        json!({"target_id":p[3],"content":"你怎么看？"}),
+    );
+    g.step(&p[3], "pass", json!({}));
+    for id in &p[1..] {
+        g.step(id, "pass", json!({}));
+    }
+    for id in &p {
+        g.step(id, "request_floor", json!({}));
+    }
+    for id in &p[1..] {
+        g.step(id, "speak", json!({"content":"赞成。"}));
+    }
+    assert_eq!(g.board().remaining(), 1);
+    assert!(!g.valid(
+        &p[0],
+        &action("challenge", json!({"target_id":p[3],"content":"再问"}))
+    ));
+    g.step(&p[0], "speak", json!({"content":"最后一次"}));
+    assert_eq!(g.board().remaining(), 0);
+    assert_eq!(g.board().stage, Stage::Finalize);
+}
+
+#[test]
+fn cap_reserves_a_reply_and_discards_pending_speakers() {
+    let mut g = Game::deal(5, 68);
+    let p = order(&g);
+    g.open_raising(p[..2].to_vec());
+    for id in &p {
+        g.step(id, "request_floor", json!({}));
+    }
+    for id in &p {
+        g.step(id, "speak", json!({"content":"第一轮"}));
+    }
+    for id in &p {
+        g.step(id, "request_floor", json!({}));
+    }
+    g.step(&p[0], "speak", json!({"content":"再补充"}));
+    g.step(
+        &p[1],
+        "challenge",
+        json!({"target_id":p[4],"content":"你同意吗？"}),
+    );
+    g.step(&p[4], "speak", json!({"content":"同意。"}));
+    assert_eq!(g.board().stage, Stage::Finalize);
+    assert!(g.board().discussion.queue.is_empty());
+    assert_eq!(g.board().remaining(), 0);
+}
+
+#[test]
+fn leader_summarizes_once_and_only_the_final_roster_is_voted_on() {
+    let mut g = Game::deal(6, 3);
+    let p = order(&g);
+    g.open_raising(p[..2].to_vec());
+    for id in &p {
+        g.step(id, "finish_discussion", json!({}));
+    }
+    assert_eq!(g.board().stage, Stage::Finalize);
+    assert_eq!(g.fallback(&p[0]).unwrap().action_type, "confirm_team");
+    assert!(!g.valid(&p[1], &action("confirm_team", json!({}))));
+    assert!(
+        g.step(&p[0], "speak", json!({"content":"改带另外两人。"}))
+            .reenter_phase
+    );
+    assert!(!g.valid(&p[0], &action("speak", json!({"content":"重复"}))));
+    assert!(!g.valid(
+        &p[0],
+        &action("revise_team", json!({"target_ids":[p[2],p[2]]}))
+    ));
+    assert!(!g.valid(&p[0], &action("revise_team", json!({"target_ids":[p[2]]}))));
+    g.step(&p[0], "revise_team", json!({"target_ids":p[2..4]}));
+    assert_eq!(g.board().stage, Stage::TeamVote);
+    assert!(!g.valid(&p[0], &action("confirm_team", json!({}))));
+    let mut reject = g.clone();
+    reject.vote(0);
+    reject.open_raising(p[..2].to_vec());
+    assert_eq!(reject.board().remaining(), 9);
+    assert!(
+        p.iter()
+            .all(|id| reject.valid(id, &action("request_floor", json!({}))))
+    );
+    g.vote(6);
+    let b = g.board();
+    assert_eq!(b.team, b.votes[0].team);
+    for (i, id) in p.iter().enumerate() {
+        assert_eq!(b.may_act(id), (2..4).contains(&i));
+    }
 }
 
 #[test]
@@ -898,7 +1153,7 @@ fn fallback_games_replay_identically_for_all_six_player_counts() {
             assert_eq!(first.state, repeat.state);
             assert_eq!(a.seed, b.seed);
             steps += 1;
-            assert!(steps < 110);
+            assert!(steps <= 3 * (3 * n + 2 + 5) + 1);
         }
         for seat in a.board().seats {
             assert!(a.fallback(&seat.actor_id).is_none());

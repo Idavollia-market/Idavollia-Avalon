@@ -2,7 +2,7 @@
 
 use crate::{
     actions::MAX_SPEECH,
-    cards::{Role, Switch, good_count, quests},
+    cards::{Role, quests},
     state::{Board, Stage},
 };
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
@@ -13,25 +13,6 @@ impl Board {
     pub fn summary(&self) -> String {
         let leader = self.seat_label(self.leader_id());
         match self.stage {
-            Stage::Setup => {
-                let extras: Vec<_> = Switch::ALL
-                    .into_iter()
-                    .filter(|s| self.options.contains(*s))
-                    .map(Switch::label)
-                    .collect();
-                format!(
-                    "{} 人桌，{} 正义、{} 邪恶。{} 选定阵容后发牌。当前为梅林、刺客{}。",
-                    self.seats.len(),
-                    good_count(self.seats.len()),
-                    self.seats.len() - good_count(self.seats.len()),
-                    leader,
-                    if extras.is_empty() {
-                        String::from("基础阵容")
-                    } else {
-                        format!("，另加{}", extras.join("、"))
-                    }
-                )
-            }
             Stage::Propose if self.rejects == 0 => format!(
                 "{} 提名 {} 名远征队员，可包含自己。",
                 leader,
@@ -48,7 +29,10 @@ impl Board {
                 self.seat_list(&self.team)
             ),
             Stage::TeamVote => format!("全员对 {leader} 的队伍密投，平票否决。"),
-            Stage::Quest => format!("远征队秘密交牌，至少 {} 张失败牌才会失败。", self.fail_threshold()),
+            Stage::Quest => format!(
+                "远征队秘密交牌，至少 {} 张失败牌才会失败。",
+                self.fail_threshold()
+            ),
             Stage::Assassination => {
                 "已有三次任务成功。邪恶方可公开商议，刺客指认梅林后结算。".into()
             }
@@ -98,9 +82,10 @@ impl Board {
             public["victory"] = json!(self.outcome);
             public["accused"] = json!(self.accused);
         }
-        public.as_object_mut().unwrap().retain(|_, value| {
-            !value.is_null() && !value.as_array().is_some_and(|a| a.is_empty())
-        });
+        public
+            .as_object_mut()
+            .unwrap()
+            .retain(|_, value| !value.is_null() && !value.as_array().is_some_and(|a| a.is_empty()));
         public
     }
 
@@ -128,12 +113,14 @@ impl Board {
         let Some(role) = self.role_for(viewer) else {
             return json!({});
         };
-        let mut data = json!({"role_id": role.id(), "role_name": role.label(), "team_id": role.side(),
+        // 公开阵容只有牌种和数量，私有投影单独表达本席持有的身份与阵营。
+        let mut data = json!({"role_id": format!("held:{}",role.id()), "role_name": format!("你的身份是{}",role.label()), "team_id": format!("member:{}",role.side()),
             "sight_label": role.sight_label(), "sightings": self.sightings(&viewer.viewer_id, role),
             "own_ballot": self.ballots.get(&viewer.viewer_id)});
         data.as_object_mut().unwrap().retain(|key, value| {
             !value.is_null()
-                && !(matches!(key.as_str(), "sightings") && value.as_array().is_some_and(|a| a.is_empty()))
+                && !(matches!(key.as_str(), "sightings")
+                    && value.as_array().is_some_and(|a| a.is_empty()))
         });
         data
     }
@@ -233,13 +220,6 @@ impl Board {
         }
     }
 
-    pub fn switches(&self) -> Vec<Switch> {
-        Switch::ALL
-            .into_iter()
-            .filter(|&s| self.options.toggled(s).fits(self.seats.len()))
-            .collect()
-    }
-
     pub fn choices(&self, actor: &str) -> &'static [(&'static str, &'static str)] {
         match self.stage {
             Stage::TeamVote => &[("approve", "赞成"), ("reject", "反对")],
@@ -251,15 +231,6 @@ impl Board {
 
     fn offers(&self, actor: &str, ui: &mut Vec<UiDirective>) -> Vec<AllowedAction> {
         match self.stage {
-            Stage::Setup => vec![
-                empty("deal", "按此阵容发牌"),
-                offer(
-                    "configure",
-                    "调整特殊角色",
-                    "option",
-                    json!({"title":"角色开关","enum": self.switches()}),
-                ),
-            ],
             Stage::Propose => {
                 let ids = self.seats.iter().map(|p| p.actor_id.clone()).collect();
                 vec![target(

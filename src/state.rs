@@ -14,7 +14,6 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Stage {
-    Setup,
     Propose,
     Council,
     TeamVote,
@@ -26,7 +25,6 @@ pub(super) enum Stage {
 impl Stage {
     pub fn id(self) -> &'static str {
         match self {
-            Self::Setup => "setup",
             Self::Propose => "propose",
             Self::Council => "council",
             Self::TeamVote => "team_vote",
@@ -116,7 +114,7 @@ impl Board {
             seats,
             options: Options::default(),
             roles: BTreeMap::new(),
-            stage: Stage::Setup,
+            stage: Stage::Propose,
             round: 1,
             leader: 0,
             rejects: 0,
@@ -161,7 +159,7 @@ impl Board {
 
     pub fn phase(&self) -> Phase {
         let actor = match self.stage {
-            Stage::Setup | Stage::Propose => Some(self.leader_id()),
+            Stage::Propose => Some(self.leader_id()),
             Stage::Council => Some(
                 self.seats[(self.leader + self.spoken) % self.seats.len()]
                     .actor_id

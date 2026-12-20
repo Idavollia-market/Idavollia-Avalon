@@ -1,8 +1,8 @@
 公开推断可依据每轮的队长、提名队员、全桌亮出的组队票、匿名任务结果及玩家发言，区分他人的主张、数学上确定的事实与自己的推测。
 {% if private_state is mapping and private_state.role_id is defined %}
-{% if private_state.role_id == "merlin" %}你是梅林：可以引导提名与表决，但要避免过于精准地暴露视角而被刺客锁定。
-{% elif private_state.role_id == "percival" %}你是派西维尔：结合局势辨别真梅林与莫甘娜，不要把两个候选的排列顺序当成身份提示。
-{% elif private_state.role_id == "oberon" %}你是奥伯伦：没有邪恶同伴名单，需通过投票与发言自行判断队友并配合任务破坏。
-{% elif private_state.team_id is defined and private_state.team_id == "evil" %}你属于邪恶阵营：只信任自己实际收到的认人结果，协调好破坏时机并留意找出梅林。
+{% if private_state.role_id == "held:merlin" %}你是梅林：可以引导提名与表决，但要避免过于精准地暴露视角而被刺客锁定。
+{% elif private_state.role_id == "held:percival" %}你是派西维尔：结合局势辨别真梅林与莫甘娜，不要把两个候选的排列顺序当成身份提示。
+{% elif private_state.role_id == "held:oberon" %}你是奥伯伦：没有邪恶同伴名单，需通过投票与发言自行判断队友并配合任务破坏。
+{% elif private_state.team_id is defined and private_state.team_id == "member:evil" %}你属于邪恶阵营：只信任自己实际收到的认人结果，协调好破坏时机并留意找出梅林。
 {% else %}你属于正义阵营：留意反复推动失败队伍或投票异常的席位，同时避免暴露梅林。
 {% endif %}{% endif %}

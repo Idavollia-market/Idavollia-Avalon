@@ -2,7 +2,7 @@
 
 use crate::{
     actions::hand_instance,
-    cards::{Switch, fails_needed, quests},
+    cards::{fails_needed, quests},
     state::{Board, Stage, TeamVote},
 };
 use alloc::{format, string::String, vec, vec::Vec};
@@ -26,14 +26,7 @@ impl Board {
             vec![board],
         )];
         let collecting = matches!(self.stage, Stage::TeamVote | Stage::Quest);
-        if self.stage == Stage::Setup && allowed {
-            let cards = self
-                .switches()
-                .into_iter()
-                .map(|s| self.switch_card(s))
-                .collect();
-            zones.push(zone("roster", TableSlot::Choices, "选配身份", cards));
-        } else {
+        {
             let track = quests(n)
                 .into_iter()
                 .enumerate()
@@ -56,7 +49,11 @@ impl Board {
             zones.push(zone("journey", TableSlot::Center, &label, track));
         }
         if collecting {
-            let label = if self.stage == Stage::Quest { "试炼之杯" } else { "圆桌票箱" };
+            let label = if self.stage == Stage::Quest {
+                "试炼之杯"
+            } else {
+                "圆桌票箱"
+            };
             zones.push(zone("urn", TableSlot::Pile, label, Vec::new()));
             if !self.votes.is_empty() {
                 let records = self.votes.iter().map(|v| self.vote_card(v)).collect();
@@ -86,25 +83,6 @@ impl Board {
             seats,
             zones,
         }
-    }
-
-    fn switch_card(&self, choice: Switch) -> TableCard {
-        let included = self.options.contains(choice);
-        let asset = format!(
-            "roster-{}{}",
-            choice.artwork(),
-            if included { "-in" } else { "" }
-        );
-        let mut c = card(
-            &asset,
-            &format!(
-                "{}{}",
-                if included { "移除" } else { "加入" },
-                choice.label()
-            ),
-        );
-        c.pick = Some(pick("configure", "option", json!(choice)));
-        c
     }
 
     fn quest_card(&self, round: u32, size: usize) -> TableCard {
@@ -206,8 +184,7 @@ impl Board {
 
     fn table_seat(&self, actor: &str) -> TableSeat {
         let mut badges = Vec::new();
-        let leader =
-            actor == self.leader_id() && !matches!(self.stage, Stage::Setup | Stage::Finished);
+        let leader = actor == self.leader_id() && self.stage != Stage::Finished;
         if self.team.iter().any(|id| id == actor) {
             badges.push(badge("远征队", BadgeTone::Neutral));
         }

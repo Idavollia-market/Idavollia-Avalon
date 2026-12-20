@@ -15,7 +15,7 @@ mod table;
 mod tests;
 mod view;
 
-use actions::{Action, public_event};
+use actions::public_event;
 use alloc::vec;
 use plugin_sdk::{AtpPlugin, PluginRng, abi::*, export_plugin};
 use serde_json::json;
@@ -29,23 +29,35 @@ impl AtpPlugin for Avalon {
     fn init_game(
         &self,
         input: InitGameInput,
-        _rng: &mut impl PluginRng,
+        rng: &mut impl PluginRng,
     ) -> Result<InitGameOutput, AbiError> {
-        let board = Board::new(input.room_id, input.players)?;
+        let mut board = Board::new(input.room_id, input.players)?;
+        let mut events = vec![public_event(
+            "round_table_opened",
+            None,
+            json!({"players":board.seats.len()}),
+        )];
+        board.deal(input.config, rng, &mut events)?;
         Ok(InitGameOutput {
             state: PluginState {
                 phase: board.phase(),
                 data: board.encode()?,
                 // 本局仅有公开和指定席位事件，秘密角色由 Board 按查看者投影。
-                identities: board.seats.iter().map(|seat| (
-                    seat.actor_id.clone(), PlayerIdentity { role_id: None, team_id: None }
-                )).collect(),
+                identities: board
+                    .seats
+                    .iter()
+                    .map(|seat| {
+                        (
+                            seat.actor_id.clone(),
+                            PlayerIdentity {
+                                role_id: None,
+                                team_id: None,
+                            },
+                        )
+                    })
+                    .collect(),
             },
-            events: vec![public_event(
-                "round_table_opened",
-                None,
-                json!({"players": board.seats.len()}),
-            )],
+            events,
         })
     }
 
@@ -76,20 +88,18 @@ impl AtpPlugin for Avalon {
     fn apply_action(
         &self,
         input: ApplyActionInput,
-        rng: &mut impl PluginRng,
+        _rng: &mut impl PluginRng,
     ) -> Result<ApplyActionOutput, AbiError> {
         let mut state = input.state;
         let mut board = Board::decode(state.data)?;
         let action = board
             .parse(&input.actor_id, &input.action)
             .map_err(|e| AbiError::new("illegal_action", e))?;
-        let configuring = matches!(action, Action::Configure(_));
-        let events = board.apply(&input.actor_id, action, rng);
+        let events = board.apply(&input.actor_id, action);
         let phase = board.phase();
-        let reenter_phase = configuring
-            || (phase.name == state.phase.name
-                && phase.round_num == state.phase.round_num
-                && phase.active_speaker_id != state.phase.active_speaker_id);
+        let reenter_phase = phase.name == state.phase.name
+            && phase.round_num == state.phase.round_num
+            && phase.active_speaker_id != state.phase.active_speaker_id;
         state.phase = phase;
         state.data = board.encode()?;
         Ok(ApplyActionOutput {

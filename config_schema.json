@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roles"],
+  "properties": {
+    "roles": {
+      "type": "array",
+      "title": "可选身份",
+      "description": "梅林和刺客固定加入。每增加一项，就替换一名邪恶爪牙。开局自动发牌并随机选出首任队长。",
+      "default": [],
+      "uniqueItems": true,
+      "maxItems": 3,
+      "items": {
+        "oneOf": [
+          { "const": "pair", "title": "派西维尔与莫甘娜", "description": "派西维尔能看到梅林和莫甘娜，但无法分辨谁是梅林。" },
+          { "const": "mordred", "title": "莫德雷德", "description": "梅林看不到莫德雷德。" },
+          { "const": "oberon", "title": "奥伯伦", "description": "奥伯伦与其他邪恶角色互相看不到。" }
+        ]
+      }
+    }
+  },
+  "x-atp": {
+    "roles": {
+      "cases": [
+        { "when": { "players": [5, 6] }, "maxItems": 1 },
+        { "when": { "players": [7, 9] }, "maxItems": 2 }
+      ]
+    }
+  }
+}

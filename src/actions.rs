@@ -12,8 +12,6 @@ pub(super) const MAX_SPEECH: usize = 400;
 
 #[derive(Debug)]
 pub(super) enum Action {
-    Configure(Switch),
-    Deal,
     Propose(Vec<String>),
     Speak(String),
     Pass,
@@ -58,16 +56,6 @@ impl Board {
                 .ok_or("请只填写本动作指定的字段。")
         };
         match (self.stage, action.action_type.as_str()) {
-            (Stage::Setup, "deal") if payload.is_empty() => Ok(Action::Deal),
-            (Stage::Setup, "configure") => {
-                let choice = serde_json::from_value(field("option")?.clone())
-                    .map_err(|_| "请选择一种角色开关。")?;
-                self.options
-                    .toggled(choice)
-                    .fits(self.seats.len())
-                    .then_some(Action::Configure(choice))
-                    .ok_or("本桌邪恶席位已满，请先移除一组角色。")
-            }
             (Stage::Propose, "propose") => {
                 let targets = field("target_ids")?
                     .as_array()
@@ -125,7 +113,6 @@ impl Board {
             return None;
         }
         let (kind, payload) = match self.stage {
-            Stage::Setup => ("deal", json!({})),
             Stage::Propose => {
                 let team: Vec<_> = self
                     .seats
@@ -154,44 +141,56 @@ impl Board {
         })
     }
 
-    pub fn apply(
+    /// 在生成任何玩家投影前完成公开阵容校验与私密发牌。
+    pub fn deal(
         &mut self,
-        actor: &str,
-        action: Action,
+        config: Value,
         rng: &mut impl PluginRng,
-    ) -> Vec<NewEvent> {
+        events: &mut Vec<NewEvent>,
+    ) -> Result<(), AbiError> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Config {
+            #[serde(default)]
+            roles: Vec<Switch>,
+        }
+        let config: Config = serde_json::from_value(config)
+            .map_err(|_| AbiError::new("invalid_config", "可选身份配置无效"))?;
+        for choice in config.roles {
+            if self.options.contains(choice) {
+                return Err(AbiError::new("invalid_config", "可选身份不能重复"));
+            }
+            self.options = self.options.toggled(choice);
+        }
+        if !self.options.fits(self.seats.len()) {
+            return Err(AbiError::new("invalid_config", "所选身份超过当前人数上限"));
+        }
+        let mut roles = self.options.deck(self.seats.len());
+        rng.shuffle(&mut roles);
+        self.roles = self
+            .seats
+            .iter()
+            .zip(roles)
+            .map(|(p, role)| (p.actor_id.clone(), role))
+            .collect();
+        self.leader = rng.gen_range_usize(0..self.seats.len());
+        self.stage = Stage::Propose;
+        events.push(public_event(
+            "expedition_started",
+            None,
+            json!({"leader": self.leader_id(), "options": self.options}),
+        ));
+        for seat in &self.seats {
+            let id = &seat.actor_id;
+            let role = self.roles[id];
+            events.push(personal_event("role_dealt", id, json!({"role_id": format!("held:{}",role.id()), "team_id": format!("member:{}",role.side()), "sightings": self.sightings(id, role)})));
+        }
+        Ok(())
+    }
+
+    pub fn apply(&mut self, actor: &str, action: Action) -> Vec<NewEvent> {
         let mut events = Vec::new();
         match action {
-            Action::Configure(choice) => {
-                self.options = self.options.toggled(choice);
-                events.push(public_event(
-                    "roster_changed",
-                    Some(actor),
-                    json!({"option": choice, "enabled": self.options.contains(choice)}),
-                ));
-            }
-            Action::Deal => {
-                let mut roles = self.options.deck(self.seats.len());
-                rng.shuffle(&mut roles);
-                self.roles = self
-                    .seats
-                    .iter()
-                    .zip(roles)
-                    .map(|(p, role)| (p.actor_id.clone(), role))
-                    .collect();
-                self.leader = rng.gen_range_usize(0..self.seats.len());
-                self.stage = Stage::Propose;
-                events.push(public_event(
-                    "expedition_started",
-                    None,
-                    json!({"leader": self.leader_id(), "options": self.options}),
-                ));
-                for seat in &self.seats {
-                    let id = &seat.actor_id;
-                    let role = self.roles[id];
-                    events.push(personal_event("role_dealt", id, json!({"role_id": role.id(), "team_id": role.side(), "sightings": self.sightings(id, role)})));
-                }
-            }
             Action::Propose(team) => {
                 self.team = team;
                 self.stage = Stage::Council;
@@ -272,11 +271,7 @@ impl Board {
             actor,
             json!({"instance": hand_instance(actor, asset), "choice": yes}),
         ));
-        events.push(personal_event(
-            "ballot_sealed",
-            actor,
-            json!({"urn": urn}),
-        ));
+        events.push(personal_event("ballot_sealed", actor, json!({"urn": urn})));
     }
 
     fn reveal_votes(&mut self, events: &mut Vec<NewEvent>) {

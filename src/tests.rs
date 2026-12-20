@@ -1,9 +1,9 @@
 //! 阿瓦隆规则与隐私回归。经由插件 ABI 检查实际投影、事件范围、桌面锚点及整局重放。
 
 use super::*;
-use serde_json::Value;
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 use cards::{Options, Role, Switch, good_count, quests};
+use serde_json::Value;
 use state::Stage;
 
 struct Stream(u64);
@@ -29,10 +29,18 @@ fn seats(n: usize) -> Vec<RoomPlayer> {
 }
 
 fn init(players: Vec<RoomPlayer>, rng: &mut Stream) -> Result<InitGameOutput, AbiError> {
+    configured(players, rng, json!({}))
+}
+
+fn configured(
+    players: Vec<RoomPlayer>,
+    rng: &mut Stream,
+    config: Value,
+) -> Result<InitGameOutput, AbiError> {
     Avalon.init_game(
         InitGameInput {
             room_id: "arthur".into(),
-            config: json!({}),
+            config,
             players,
             rng_seed: 18,
         },
@@ -66,11 +74,19 @@ struct Game {
 
 impl Game {
     fn setup(n: usize, seed: u64) -> Self {
+        Self::with_roles(n, seed, json!([])).0
+    }
+
+    fn with_roles(n: usize, seed: u64, roles: Value) -> (Self, Vec<NewEvent>) {
         let mut rng = Stream(seed);
-        Game {
-            state: init(seats(n), &mut rng).unwrap().state,
-            seed: rng.0,
-        }
+        let out = configured(seats(n), &mut rng, json!({"roles":roles})).unwrap();
+        (
+            Game {
+                state: out.state,
+                seed: rng.0,
+            },
+            out.events,
+        )
     }
 
     fn board(&self) -> Board {
@@ -111,9 +127,7 @@ impl Game {
     }
 
     fn deal(n: usize, seed: u64) -> Self {
-        let mut g = Self::setup(n, seed);
-        g.step("p1", "deal", json!({}));
-        g
+        Self::setup(n, seed)
     }
 
     fn fallback(&self, id: &str) -> Option<GameAction> {
@@ -176,7 +190,7 @@ fn cleans_and_sorts_participants_before_validation() {
         board.seats.iter().map(|p| p.seat_no).collect::<Vec<_>>(),
         [1, 2, 3, 4, 5]
     );
-    assert_eq!(board.leader_id(), "p1");
+    assert!(board.roles.contains_key(board.leader_id()));
     for kind in 0..6 {
         let mut players = seats(5);
         match kind {
@@ -218,14 +232,11 @@ fn six_source_boards_and_role_switches_match_the_physical_sets() {
             if !options.fits(n) {
                 continue;
             }
-            let mut g = Game::setup(n, 517);
-            for switch in Switch::ALL.into_iter().filter(|&s| options.contains(s)) {
-                assert!(
-                    g.step("p1", "configure", json!({"option":switch}))
-                        .reenter_phase
-                );
-            }
-            g.step("p1", "deal", json!({}));
+            let roles: Vec<_> = Switch::ALL
+                .into_iter()
+                .filter(|&v| options.contains(v))
+                .collect();
+            let g = Game::with_roles(n, 517, json!(roles)).0;
             let board = g.board();
             assert_eq!(board.roles.len(), n);
             assert_eq!(board.roles.values().filter(|r| !r.evil()).count(), good);
@@ -252,15 +263,23 @@ fn six_source_boards_and_role_switches_match_the_physical_sets() {
                 n
             );
             assert_eq!(g.state.identities.len(), n);
-            assert!(g.state.identities.values().all(|id| id.role_id.is_none() && id.team_id.is_none()));
+            assert!(
+                g.state
+                    .identities
+                    .values()
+                    .all(|id| id.role_id.is_none() && id.team_id.is_none())
+            );
         }
     }
-    let mut g = Game::setup(5, 18);
-    g.step("p1", "configure", json!({"option":"pair"}));
-    assert!(!g.valid("p1", &action("configure", json!({"option":"mordred"}))));
-    assert!(!g.valid("p2", &action("deal", json!({}))));
-    g.step("p1", "configure", json!({"option":"pair"}));
-    assert!(g.valid("p1", &action("configure", json!({"option":"mordred"}))));
+    for roles in [
+        json!(["pair", "mordred"]),
+        json!(["pair", "pair"]),
+        json!(["unknown"]),
+    ] {
+        assert!(configured(seats(5), &mut Stream(18), json!({"roles":roles})).is_err());
+    }
+    let g = Game::deal(5, 18);
+    assert!(!g.valid(g.board().leader_id(), &action("deal", json!({}))));
 }
 
 #[test]
@@ -275,7 +294,10 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
                 .collect();
             let expected = json!({"component":"row","children":children});
             assert_eq!(serde_json::to_value(&ui[1]).unwrap(), expected);
-            assert_eq!(serde_json::from_value::<UiDirective>(expected).unwrap(), ui[1]);
+            assert_eq!(
+                serde_json::from_value::<UiDirective>(expected).unwrap(),
+                ui[1]
+            );
         }
         let start = if panels.is_empty() { 1 } else { 2 };
         assert!(ui[start..].iter().all(|d| matches!(
@@ -421,11 +443,7 @@ fn route_art_matches_every_table_and_sealed_votes_stay_off_the_route() {
 
 #[test]
 fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
-    let mut g = Game::setup(10, 29);
-    for s in Switch::ALL {
-        g.step("p1", "configure", json!({"option":s}));
-    }
-    let out = g.step("p1", "deal", json!({}));
+    let (g, events) = Game::with_roles(10, 29, json!(Switch::ALL));
     let b = g.board();
     for seat in &b.seats {
         let id = seat.actor_id.as_str();
@@ -454,8 +472,14 @@ fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
             .map(|p| &p.actor_id)
             .collect();
         let view = g.view(id, ViewerAccess::Player);
-        assert_eq!(view.private_state.get("sightings").cloned().unwrap_or(json!([])), json!(expected));
-        assert_eq!(view.private_state["role_id"], role.id());
+        assert_eq!(
+            view.private_state
+                .get("sightings")
+                .cloned()
+                .unwrap_or(json!([])),
+            json!(expected)
+        );
+        assert_eq!(view.private_state["role_id"], format!("held:{}", role.id()));
         assert!(view.ui_directives.iter().any(|d| matches!(
             d,
             UiDirective::SecretDrawer {
@@ -463,7 +487,7 @@ fn role_knowledge_is_seat_ordered_and_access_is_independent_of_viewer_id() {
                 ..
             }
         )));
-        assert!(out.events.iter().any(|e| e.event_type == "role_dealt"
+        assert!(events.iter().any(|e| e.event_type == "role_dealt"
             && e.actor_id.as_deref() == Some(id)
             && e.visibility
                 == VisibilityScope::Players {
@@ -752,9 +776,7 @@ fn mission_threshold_and_alignment_restrictions_match_each_board() {
 
 #[test]
 fn assassination_uses_only_known_allies_and_resolves_both_winners() {
-    let mut g = Game::setup(7, 32);
-    g.step("p1", "configure", json!({"option":"oberon"}));
-    g.step("p1", "deal", json!({}));
+    let mut g = Game::with_roles(7, 32, json!(["oberon"])).0;
     for _ in 0..3 {
         let b = g.board();
         let team: Vec<_> = b.seats[..b.team_size()]

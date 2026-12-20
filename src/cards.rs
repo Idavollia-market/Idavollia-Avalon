@@ -19,24 +19,9 @@ pub(super) enum Switch {
     Oberon,
 }
 
+#[cfg(test)]
 impl Switch {
     pub const ALL: [Self; 3] = [Self::Pair, Self::Mordred, Self::Oberon];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Pair => "派西维尔与莫甘娜",
-            Self::Mordred => "莫德雷德",
-            Self::Oberon => "奥伯伦",
-        }
-    }
-
-    pub fn artwork(self) -> &'static str {
-        match self {
-            Self::Pair => "pair",
-            Self::Mordred => "mordred",
-            Self::Oberon => "oberon",
-        }
-    }
 }
 
 impl Options {

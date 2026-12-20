@@ -12,7 +12,7 @@ kind: "wasm"
 wasm_entry: "plugin.wasm"
 sandbox_limits:
   max_memory_mb: 16
-  max_fuel_per_call: 20000000
+  max_fuel_per_call: 10000000
 players:
   min: 5
   max: 10

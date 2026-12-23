@@ -239,15 +239,18 @@ impl Board {
         let stage_layout = if collecting || !self.votes.is_empty() {
             let mut panels = Vec::new();
             if collecting {
-                panels.push(item(StageComponent::NamedSandboxPanel {
-                    panel_id: "ballot".into(),
-                }));
+                panels.push(
+                    item(StageComponent::NamedSandboxPanel {
+                        panel_id: "ballot".into(),
+                    })
+                    .height(auto()),
+                );
             }
             panels.push(
                 item(StageComponent::NamedSandboxPanel {
                     panel_id: "chronicle".into(),
                 })
-                .height(fr(1)),
+                .height(auto()),
             );
             let sidebar = column(panels)
                 .key("sidebar")

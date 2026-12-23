@@ -294,7 +294,12 @@ fn six_source_boards_and_role_switches_match_the_physical_sets() {
 fn stage_components(view: &ProjectedView) -> Vec<&StageComponent> {
     fn walk<'a>(node: &'a LayoutNode, out: &mut Vec<&'a StageComponent>) {
         match node {
-            LayoutNode::Item { content, .. } => out.push(content),
+            LayoutNode::Item { content, props } => {
+                if matches!(content, StageComponent::NamedSandboxPanel { .. }) {
+                    assert_eq!(props.height, Some(LayoutSize::Auto));
+                }
+                out.push(content);
+            }
             LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
                 for child in children {
                     walk(child, out);

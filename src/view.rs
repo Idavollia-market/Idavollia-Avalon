@@ -234,21 +234,37 @@ impl Board {
 
     pub fn project(&self, viewer: ViewerContext) -> ProjectedView {
         let allowed = viewer.access == ViewerAccess::Player && self.may_act(&viewer.viewer_id);
-        let mut ui = vec![self.table(&viewer, allowed)];
+        let table = self.table(&viewer, allowed);
         let collecting = matches!(self.stage, Stage::TeamVote | Stage::Quest);
-        if collecting || !self.votes.is_empty() {
-            let mut children = vec![UiDirective::NamedSandboxPanel {
-                panel_id: "chronicle".into(),
-            }];
+        let stage_layout = if collecting || !self.votes.is_empty() {
+            let mut panels = Vec::new();
             if collecting {
-                children.push(UiDirective::NamedSandboxPanel {
+                panels.push(item(StageComponent::NamedSandboxPanel {
                     panel_id: "ballot".into(),
-                });
+                }));
             }
-            ui.push(UiDirective::Row { children });
-        }
+            panels.push(
+                item(StageComponent::NamedSandboxPanel {
+                    panel_id: "chronicle".into(),
+                })
+                .height(fr(1)),
+            );
+            let sidebar = column(panels)
+                .key("sidebar")
+                .width(fr(1))
+                .height(fill())
+                .min_width(260)
+                .max_width(380);
+            layout(row([
+                item(table).width(fr(2)).height(fill()).min_width(480),
+                sidebar,
+            ]))
+        } else {
+            layout(item(table))
+        };
+        let mut ui = vec![stage_layout];
         let actions = if allowed {
-            self.offers(&viewer.viewer_id, &mut ui)
+            self.offers(&viewer.viewer_id)
         } else {
             Vec::new()
         };
@@ -281,17 +297,53 @@ impl Board {
         }
     }
 
-    fn offers(&self, actor: &str, ui: &mut Vec<UiDirective>) -> Vec<AllowedAction> {
+    fn seat_options(&self, ids: &[String]) -> Vec<Value> {
+        ids.iter()
+            .map(|id| json!({"const": id, "title": self.seat_label(id)}))
+            .collect()
+    }
+
+    fn target(
+        &self,
+        kind: &str,
+        label: &str,
+        field_title: &str,
+        ids: Vec<String>,
+        count: u32,
+    ) -> AllowedAction {
+        let options = self.seat_options(&ids);
+        let (key, field) = if count == 1 {
+            (
+                "target_id",
+                json!({"title": field_title, "type": "string", "oneOf": options}),
+            )
+        } else {
+            (
+                "target_ids",
+                json!({
+                    "title": field_title,
+                    "type": "array",
+                    "items": {"type": "string", "oneOf": options},
+                    "minItems": count,
+                    "maxItems": count,
+                    "uniqueItems": true
+                }),
+            )
+        };
+        offer(kind, label, key, field)
+    }
+
+    fn offers(&self, actor: &str) -> Vec<AllowedAction> {
         match self.stage {
             Stage::Propose | Stage::Finalize => {
                 let ids = self.seats.iter().map(|p| p.actor_id.clone()).collect();
                 let size = self.team_size() as u32;
                 if self.stage == Stage::Propose {
-                    return vec![target(ui, "propose", "提名远征队", ids, size)];
+                    return vec![self.target("propose", "提名远征队", "远征队员", ids, size)];
                 }
                 let mut actions = vec![
                     empty("confirm_team", "确认原队"),
-                    target(ui, "revise_team", "改队并交付表决", ids, size),
+                    self.target("revise_team", "改队并交付表决", "远征队员", ids, size),
                 ];
                 if !self.discussion.summarized {
                     actions.push(speech(self.stage));
@@ -307,7 +359,7 @@ impl Board {
                 let mut actions = vec![speech(self.stage), empty("pass", "过麦")];
                 let ids = self.challenge_targets(actor);
                 if !ids.is_empty() {
-                    let mut challenge = target(ui, "challenge", "点名质询", ids, 1);
+                    let mut challenge = self.target("challenge", "点名质询", "质询对象", ids, 1);
                     challenge.payload_schema["properties"]["content"] = content_schema(self.stage);
                     challenge.payload_schema["required"] = json!(["target_id", "content"]);
                     actions.push(challenge);
@@ -320,21 +372,25 @@ impl Board {
                 } else {
                     ("vote", "交组队票")
                 };
-                let values: Vec<_> = self.choices(actor).iter().map(|c| c.0).collect();
+                let options: Vec<_> = self
+                    .choices(actor)
+                    .iter()
+                    .map(|&(value, title)| json!({"const": value, "title": title}))
+                    .collect();
                 vec![offer(
                     kind,
                     label,
                     "choice",
-                    json!({"title":"密封选票","type":"string","enum":values}),
+                    json!({"title":"密封选票","type":"string","oneOf":options}),
                 )]
             }
             Stage::Assassination => {
                 let mut actions = Vec::new();
                 if self.roles[actor] == Role::Assassin {
-                    actions.push(target(
-                        ui,
+                    actions.push(self.target(
                         "assassinate",
                         "指认梅林",
+                        "指认对象",
                         self.suspects(actor),
                         1,
                     ));
@@ -378,29 +434,4 @@ fn speech(stage: Stage) -> AllowedAction {
     let mut action = offer("speak", label, "content", content_schema(stage));
     action.payload_schema["x-channel"] = json!("turn");
     action
-}
-
-fn target(
-    ui: &mut Vec<UiDirective>,
-    kind: &str,
-    label: &str,
-    ids: Vec<String>,
-    count: u32,
-) -> AllowedAction {
-    let (key, field) = if count == 1 {
-        ("target_id", json!({"type":"string","enum":ids}))
-    } else {
-        (
-            "target_ids",
-            json!({"type":"array","items":{"type":"string","enum":ids},"minItems":count,"maxItems":count,"uniqueItems":true}),
-        )
-    };
-    ui.push(UiDirective::TargetSelector {
-        action_type: kind.into(),
-        target_ids: ids,
-        min_targets: count,
-        max_targets: count,
-        confirm: true,
-    });
-    offer(kind, label, key, field)
 }

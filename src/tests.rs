@@ -291,52 +291,103 @@ fn six_source_boards_and_role_switches_match_the_physical_sets() {
     assert!(!g.valid(g.board().leader_id(), &action("deal", json!({}))));
 }
 
+fn stage_components(view: &ProjectedView) -> Vec<&StageComponent> {
+    fn walk<'a>(node: &'a LayoutNode, out: &mut Vec<&'a StageComponent>) {
+        match node {
+            LayoutNode::Item { content, .. } => out.push(content),
+            LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
+                for child in children {
+                    walk(child, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for dir in &view.ui_directives {
+        if let UiDirective::Layout { root } = dir {
+            walk(root, &mut out);
+        }
+    }
+    out
+}
+
+fn find_table(view: &ProjectedView) -> (&[TableSeat], &[TableZone]) {
+    stage_components(view)
+        .into_iter()
+        .find_map(|c| match c {
+            StageComponent::TableScene { seats, zones } => Some((seats.as_slice(), zones.as_slice())),
+            _ => None,
+        })
+        .expect("缺少圆桌组件")
+}
+
+fn one_of_consts(schema: &Value) -> Vec<&str> {
+    schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["const"].as_str().unwrap())
+        .collect()
+}
+
 #[test]
 fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     fn check_layout(view: &ProjectedView, panels: &[&str]) {
         let ui = &view.ui_directives;
-        assert!(matches!(ui[0], UiDirective::TableScene { .. }));
-        if !panels.is_empty() {
-            let children: Vec<_> = panels
-                .iter()
-                .map(|id| json!({"component":"sandbox_panel","panel_id":id}))
-                .collect();
-            let expected = json!({"component":"row","children":children});
-            assert_eq!(serde_json::to_value(&ui[1]).unwrap(), expected);
-            assert_eq!(
-                serde_json::from_value::<UiDirective>(expected).unwrap(),
-                ui[1]
-            );
-        }
-        let start = if panels.is_empty() { 1 } else { 2 };
-        assert!(ui[start..].iter().all(|d| matches!(
-            d,
-            UiDirective::SecretDrawer { .. } | UiDirective::TargetSelector { .. }
-        )));
+        assert!(matches!(ui.first(), Some(UiDirective::Layout { .. })));
+        assert!(ui[1..].iter().all(|d| matches!(d, UiDirective::SecretDrawer { .. })));
+        let leaves = stage_components(view);
+        assert!(matches!(leaves.first(), Some(StageComponent::TableScene { .. })));
+        let actual_panels: Vec<&str> = leaves
+            .iter()
+            .filter_map(|c| match c {
+                StageComponent::NamedSandboxPanel { panel_id } => Some(panel_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(actual_panels, panels);
+        let serialized = serde_json::to_value(&ui[0]).unwrap();
+        assert_eq!(serialized["component"], "layout");
+        assert_eq!(
+            serde_json::from_value::<UiDirective>(serialized).unwrap(),
+            ui[0]
+        );
     }
 
     let mut game = Game::deal(5, 13);
     let leader = game.board().leader_id().to_owned();
     let nomination = game.view(&leader, ViewerAccess::Player);
     check_layout(&nomination, &[]);
-    assert!(nomination.ui_directives.iter().any(
-        |d| matches!(d, UiDirective::TargetSelector { action_type, .. } if action_type == "propose")
-    ));
+    let propose_offer = nomination
+        .allowed_actions
+        .iter()
+        .find(|a| a.action_type == "propose")
+        .unwrap();
+    let propose_field = &propose_offer.payload_schema["properties"]["target_ids"];
+    assert_eq!(propose_field["minItems"], 2);
+    assert_eq!(propose_field["maxItems"], 2);
+    assert_eq!(propose_field["uniqueItems"], true);
+    assert_eq!(one_of_consts(&propose_field["items"]).len(), 5);
+    assert!(
+        propose_field["items"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["title"].as_str().is_some_and(|t| !t.is_empty()))
+    );
     let team = vec!["p1".into(), "p2".into()];
     game.start_vote(team.clone());
 
     let voting = game.view("p1", ViewerAccess::Player);
-    check_layout(&voting, &["chronicle", "ballot"]);
+    check_layout(&voting, &["ballot", "chronicle"]);
     assert!(
         voting
             .allowed_actions
             .iter()
             .any(|a| a.action_type == "vote")
     );
-    assert!(
-        matches!(&voting.ui_directives[0], UiDirective::TableScene { zones, .. }
-        if zones.iter().any(|z| z.id == "hand" && z.cards.len() == 2))
-    );
+    let (_, zones) = find_table(&voting);
+    assert!(zones.iter().any(|z| z.id == "hand" && z.cards.len() == 2));
     let mut rejected = game.clone();
     rejected.vote(0);
     check_layout(&rejected.view("p1", ViewerAccess::Player), &["chronicle"]);
@@ -345,7 +396,7 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     game.step("p1", "vote", json!({"choice":"reject"}));
     assert_eq!(waiting, game.view("p2", ViewerAccess::Player));
     let watcher = game.view("watch", ViewerAccess::Spectator);
-    check_layout(&watcher, &["chronicle", "ballot"]);
+    check_layout(&watcher, &["ballot", "chronicle"]);
     assert!(watcher.public_state.get("sealed_by").is_none());
     assert!(watcher.public_state.get("votes").is_none());
     assert!(watcher.allowed_actions.is_empty());
@@ -356,7 +407,7 @@ fn named_panels_follow_the_public_phase_and_keep_standard_actions_available() {
     let member = game.view("p1", ViewerAccess::Player);
     let other = game.view("p3", ViewerAccess::Player);
     for v in [&member, &other] {
-        check_layout(v, &["chronicle", "ballot"]);
+        check_layout(v, &["ballot", "chronicle"]);
         assert_eq!(v.public_state["votes"][0]["approvals"]["p1"], false);
     }
     assert!(
@@ -396,7 +447,7 @@ fn route_art_matches_every_table_and_sealed_votes_stay_off_the_route() {
             ] {
                 board.stage = stage;
                 let collecting = matches!(stage, Stage::TeamVote | Stage::Quest);
-                let UiDirective::TableScene { zones, seats, .. } = board.table(&watcher, false)
+                let StageComponent::TableScene { zones, seats } = board.table(&watcher, false)
                 else {
                     panic!("缺少圆桌");
                 };
@@ -437,7 +488,7 @@ fn route_art_matches_every_table_and_sealed_votes_stay_off_the_route() {
                 succeeded: round % 2 == 1,
             });
             board.stage = Stage::Finished;
-            let UiDirective::TableScene { zones, .. } = board.table(&watcher, false) else {
+            let StageComponent::TableScene { zones, .. } = board.table(&watcher, false) else {
                 panic!("缺少圆桌");
             };
             let result =
@@ -560,7 +611,10 @@ fn proposal_checks_cardinality_uniqueness_and_turn_and_council_rotates() {
     ));
     let team = vec!["p2", "p1"];
     let proposal = g.view(&leader, ViewerAccess::Player);
-    assert!(proposal.ui_directives.iter().any(|d| matches!(d,UiDirective::TargetSelector{min_targets:2,max_targets:2,target_ids,..} if target_ids.len()==6)));
+    let propose_field = &proposal.allowed_actions[0].payload_schema["properties"]["target_ids"];
+    assert_eq!(propose_field["minItems"], 2);
+    assert_eq!(propose_field["maxItems"], 2);
+    assert_eq!(one_of_consts(&propose_field["items"]).len(), 6);
     g.step(&leader, "propose", json!({"target_ids":team}));
     assert_eq!(g.board().team, ["p1", "p2"]);
     for i in 0..6 {
@@ -944,7 +998,8 @@ fn two_hidden_ballots_are_indistinguishable_until_their_proper_reveal() {
         assert_eq!(a.view(id, access), b.view(id, access));
     }
     let hand_id = actions::hand_instance(&evil[0], "fail");
-    assert!(before.ui_directives.iter().any(|d|matches!(d,UiDirective::TableScene{zones,..} if zones.iter().flat_map(|z|&z.cards).any(|c|c.instance_id.as_ref()==Some(&hand_id) && c.pick.as_ref().is_some_and(|p|p.value=="fail")))));
+    let (_, before_zones) = find_table(&before);
+    assert!(before_zones.iter().flat_map(|z| &z.cards).any(|c| c.instance_id.as_ref() == Some(&hand_id) && c.pick.as_ref().is_some_and(|p| p.value == "fail")));
     let own = presentation::project(
         &viewer(&evil[0], ViewerAccess::Player),
         &visible(&a1.events, &evil[0]),
@@ -1008,9 +1063,11 @@ fn mission_threshold_and_alignment_restrictions_match_each_board() {
                     if !b.roles[id].evil() {
                         assert!(!g.valid(id, &action("mission", json!({"choice":"fail"}))));
                         assert_eq!(
-                            g.view(id, ViewerAccess::Player).allowed_actions[0].payload_schema["properties"]
-                                ["choice"]["enum"],
-                            json!(["success"])
+                            one_of_consts(
+                                &g.view(id, ViewerAccess::Player).allowed_actions[0].payload_schema
+                                    ["properties"]["choice"]
+                            ),
+                            vec!["success"]
                         );
                     }
                     g.step(
@@ -1060,6 +1117,14 @@ fn assassination_uses_only_known_allies_and_resolves_both_winners() {
             .active_speaker_id
             .is_none()
     );
+    let assassin_view = g.view(&assassin, ViewerAccess::Player);
+    let assassinate_offer = assassin_view
+        .allowed_actions
+        .iter()
+        .find(|a| a.action_type == "assassinate")
+        .unwrap();
+    let suspect_consts = one_of_consts(&assassinate_offer.payload_schema["properties"]["target_id"]);
+    assert_eq!(suspect_consts, suspects.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(!g.valid(
         &merlin,
         &action("assassinate", json!({"target_id":assassin}))

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "phase_labels": {
     "propose": "队长提名",
     "council": "圆桌议事",
@@ -114,22 +114,13 @@
   },
   "components": [
     {
-      "component": "row"
+      "component": "layout"
     },
     {
       "component": "sandbox_panel"
     },
     {
       "component": "table_scene"
-    },
-    {
-      "component": "target_selector",
-      "action_types": [
-        "propose",
-        "challenge",
-        "revise_team",
-        "assassinate"
-      ]
     },
     {
       "component": "secret_drawer"

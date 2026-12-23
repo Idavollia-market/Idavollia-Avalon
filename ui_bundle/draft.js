@@ -25,6 +25,7 @@ window.connectDraft = function (refresh) {
       scope = key
       latest = undefined
       state = {}
+      refresh(state, '')
     }
   })
   return {

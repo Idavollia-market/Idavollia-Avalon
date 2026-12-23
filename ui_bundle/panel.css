@@ -7,6 +7,15 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
+html[data-layout-height="allocated"],
+html[data-layout-height="allocated"] body {
+  height: 100%;
+  overflow: hidden;
+}
+html[data-layout-height="allocated"] main {
+  height: 100%;
+  overflow-y: auto;
+}
 main {
   padding: 18px;
   border: 1px solid #706349;

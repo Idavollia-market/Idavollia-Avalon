@@ -15,6 +15,13 @@ const ballotDraft = window.connectDraft((state, message) => {
   feedback.textContent = message
 })
 
+function choiceValues(schema) {
+  const field = schema?.properties?.choice
+  if (Array.isArray(field?.enum)) return field.enum
+  if (Array.isArray(field?.oneOf)) return field.oneOf.map(entry => entry.const)
+  return []
+}
+
 function showBallot(view, readOnly) {
   const mission = view.phase === 'quest'
   const kind = mission ? 'mission' : 'vote'
@@ -32,10 +39,10 @@ function showBallot(view, readOnly) {
 
   phaseSeq = view.phase_seq
   offer = readOnly ? undefined : view.allowed_actions.find(action => action.action_type === kind)
-  const leaves = view.ui_directives.flatMap(item => item.component === 'row' ? item.children : [item])
+  const leaves = collectStageComponents(view.ui_directives)
   const table = leaves.find(item => item.component === 'table_scene')
   const hand = table?.zones.find(zone => zone.slot === 'hand')
-  const allowed = offer?.payload_schema.properties?.choice?.enum ?? []
+  const allowed = choiceValues(offer?.payload_schema)
   const cards = (hand?.cards ?? []).filter(card =>
     card.pick?.action_type === kind && card.pick.field === 'choice' && allowed.includes(card.pick.value))
   const key = JSON.stringify([view.room_id, view.viewer_id, phaseSeq, kind, cards.map(card => card.pick.value)])
@@ -58,7 +65,7 @@ function showBallot(view, readOnly) {
 
 ballot.addEventListener('change', () => {
   const choice = choices.querySelector('input:checked')?.value
-  if (ballot.hidden || !offer || !offer.payload_schema.properties.choice.enum.includes(choice)) return
+  if (ballot.hidden || !offer || !choiceValues(offer.payload_schema).includes(choice)) return
   ballotDraft.update(offer.action_type, { choice })
 })
 

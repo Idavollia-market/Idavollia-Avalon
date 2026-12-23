@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 impl Board {
     /// 根据当前阶段布桌，身份牌仅在终局向全桌翻开。
-    pub fn table(&self, viewer: &ViewerContext, allowed: bool) -> UiDirective {
+    pub fn table(&self, viewer: &ViewerContext, allowed: bool) -> StageComponent {
         let seats = self
             .seats
             .iter()
@@ -78,11 +78,7 @@ impl Board {
                 .collect();
             zones.push(zone("hand", TableSlot::Hand, "选择一张密封提交", cards));
         }
-        UiDirective::TableScene {
-            center_note: None,
-            seats,
-            zones,
-        }
+        StageComponent::TableScene { seats, zones }
     }
 
     fn quest_card(&self, round: u32, size: usize) -> TableCard {

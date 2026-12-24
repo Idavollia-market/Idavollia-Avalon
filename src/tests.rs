@@ -320,7 +320,7 @@ fn find_table(view: &ProjectedView) -> (&[TableSeat], &[TableZone]) {
     stage_components(view)
         .into_iter()
         .find_map(|c| match c {
-            StageComponent::TableScene { seats, zones } => Some((seats.as_slice(), zones.as_slice())),
+            StageComponent::TableScene { seats, zones, .. } => Some((seats.as_slice(), zones.as_slice())),
             _ => None,
         })
         .expect("缺少圆桌组件")
@@ -452,7 +452,7 @@ fn route_art_matches_every_table_and_sealed_votes_stay_off_the_route() {
             ] {
                 board.stage = stage;
                 let collecting = matches!(stage, Stage::TeamVote | Stage::Quest);
-                let StageComponent::TableScene { zones, seats } = board.table(&watcher, false)
+                let StageComponent::TableScene { zones, seats, .. } = board.table(&watcher, false)
                 else {
                     panic!("缺少圆桌");
                 };
@@ -1004,7 +1004,7 @@ fn two_hidden_ballots_are_indistinguishable_until_their_proper_reveal() {
     }
     let hand_id = actions::hand_instance(&evil[0], "fail");
     let (_, before_zones) = find_table(&before);
-    assert!(before_zones.iter().flat_map(|z| &z.cards).any(|c| c.instance_id.as_ref() == Some(&hand_id) && c.pick.as_ref().is_some_and(|p| p.value == "fail")));
+    assert!(before_zones.iter().flat_map(|z| &z.cards).any(|c| c.instance_id.as_ref() == Some(&hand_id) && c.value == Some(json!("fail"))));
     let own = presentation::project(
         &viewer(&evil[0], ViewerAccess::Player),
         &visible(&a1.events, &evil[0]),

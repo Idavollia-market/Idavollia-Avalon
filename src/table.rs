@@ -7,7 +7,7 @@ use crate::{
 };
 use alloc::{format, string::String, vec, vec::Vec};
 use plugin_sdk::abi::*;
-use serde_json::{Value, json};
+use serde_json::json;
 
 impl Board {
     /// 根据当前阶段布桌，身份牌仅在终局向全桌翻开。
@@ -60,25 +60,27 @@ impl Board {
                 zones.push(zone("roll-call", TableSlot::Pile, "组队记录", records));
             }
         }
+        let mut actions = Vec::new();
         if allowed && collecting {
             let kind = if self.stage == Stage::Quest {
                 "mission"
             } else {
                 "vote"
             };
+            actions.push(TableAction::new(kind, vec![TableBinding::choices("hand", "choice")]));
             let cards = self
                 .choices(&viewer.viewer_id)
                 .iter()
                 .map(|&(asset, label)| {
                     let mut c = card(asset, label);
                     c.instance_id = Some(hand_instance(&viewer.viewer_id, asset));
-                    c.pick = Some(pick(kind, "choice", json!(asset)));
+                    c.value = Some(json!(asset));
                     c
                 })
                 .collect();
             zones.push(zone("hand", TableSlot::Hand, "选择一张密封提交", cards));
         }
-        StageComponent::TableScene { seats, zones }
+        StageComponent::TableScene { seats, zones, actions }
     }
 
     fn quest_card(&self, round: u32, size: usize) -> TableCard {
@@ -233,21 +235,7 @@ fn card(asset: &str, alt: &str) -> TableCard {
         detail: None,
         detail_placement: None,
         face_down: false,
-        pick: None,
-    }
-}
-
-fn pick(kind: &str, field: &str, value: Value) -> TablePick {
-    TablePick {
-        action_type: kind.into(),
-        field: field.into(),
-        value,
-        requires: Vec::new(),
-        target_ids: Vec::new(),
-        primary: true,
-        await_drop: None,
-        hint: None,
-        confirm: Some(true),
+        value: None,
     }
 }
 
@@ -256,11 +244,8 @@ fn zone(id: &str, slot: TableSlot, label: &str, cards: Vec<TableCard>) -> TableZ
         id: id.into(),
         slot,
         label: label.into(),
-        when_field: None,
         count: None,
-        order_field: None,
         cards,
-        drops: None,
         tokens: None,
     }
 }

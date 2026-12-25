@@ -28,24 +28,28 @@ function showBallot(view, readOnly) {
   const { team = [] } = view.public_state
   const voters = mission ? view.players.filter(p => team.includes(p.actor_id)) : view.players
   document.getElementById('title').textContent = mission ? '圣杯试炼' : '组队表决'
-  document.getElementById('count').textContent = '共 ' + voters.length + ' 席，收齐后揭晓'
+  const sealed = !readOnly && typeof view.private_state?.own_ballot === 'boolean'
+  const receipt = mission ? ['失败', '成功'] : ['反对', '赞成']
+  document.getElementById('count').textContent = sealed
+    ? '已提交「' + receipt[Number(view.private_state.own_ballot)] + '」，等待收齐'
+    : '共 ' + voters.length + ' 席，收齐后揭晓'
   receipts.replaceChildren(...voters.map(player => {
     const item = document.createElement('li')
-    const done = player.actor_id === view.viewer_id && typeof view.private_state?.own_ballot === 'boolean'
+    const done = sealed && player.actor_id === view.viewer_id
     item.dataset.sealed = String(done)
     item.textContent = seatList([player]) + (done ? ' · 已交' : '')
     return item
   }))
 
   phaseSeq = view.phase_seq
-  offer = readOnly ? undefined : view.allowed_actions.find(action => action.action_type === kind)
+  offer = readOnly || sealed ? undefined : view.allowed_actions.find(action => action.action_type === kind)
   const leaves = collectStageComponents(view.ui_directives)
   const table = leaves.find(item => item.component === 'table_scene')
   const hand = table?.zones.find(zone => zone.slot === 'hand')
   const allowed = choiceValues(offer?.payload_schema)
   const cards = (hand?.cards ?? []).filter(card =>
-    card.pick?.action_type === kind && card.pick.field === 'choice' && allowed.includes(card.pick.value))
-  const key = JSON.stringify([view.room_id, view.viewer_id, readOnly, phaseSeq, kind, cards.map(card => card.pick.value)])
+    allowed.includes(card.value))
+  const key = JSON.stringify([view.room_id, view.viewer_id, readOnly, phaseSeq, kind, cards.map(card => card.value)])
   if (key !== grantKey) {
     grantKey = key
     feedback.textContent = ''
@@ -54,7 +58,7 @@ function showBallot(view, readOnly) {
       const radio = document.createElement('input')
       radio.type = 'radio'
       radio.name = 'choice'
-      radio.value = card.pick.value
+      radio.value = card.value
       label.append(radio, document.createTextNode(card.alt))
       return label
     }))

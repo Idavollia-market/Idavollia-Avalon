@@ -8,6 +8,9 @@ let currentView
 function showRound() {
   const { players, public_state: state, round_num: current } = currentView
   const round = Number(roundSelect.value) || current
+  for (const [index, chip] of document.querySelectorAll('#track button').entries()) {
+    chip.setAttribute('aria-pressed', String(index + 1 === round))
+  }
   const result = (state.missions ?? []).find(item => item.round === round)
   const history = (state.votes ?? []).filter(item => item.round === round)
   const label = '第 ' + round + ' 次远征'
@@ -16,6 +19,9 @@ function showRound() {
   mission.textContent = result
     ? label + (result.succeeded ? '成功' : '失败') + ' · ' + (result.team.length - result.fails) + ' 张成功，' + result.fails + ' 张失败'
     : label + ' · ' + state.quest_sizes[round - 1] + ' 名队员'
+  if (!result && current === round && state.fails_needed > 1) {
+    mission.textContent += ' · 需 ' + state.fails_needed + ' 张失败牌才失败'
+  }
   const members = result?.team ?? (round === current ? state.team ?? [] : [])
   team.textContent = members.length ? '远征队　' + names(members) : ''
 
@@ -47,7 +53,29 @@ function showRound() {
 
 roundSelect.addEventListener('change', showRound)
 connectPanel(view => {
+  if (currentView?.room_id !== view.room_id) roundSelect.value = ''
   currentView = view
+  const state = view.public_state
+  const missions = state.missions ?? []
+  const wins = missions.filter(m => m.succeeded).length
+  document.getElementById('situation').textContent =
+    '成功 ' + wins + ' · 失败 ' + (missions.length - wins) + ' · 连续否决 ' + state.rejections
+  const track = state.quest_sizes.map((size, index) => {
+    const n = index + 1
+    const result = missions.find(m => m.round === n)
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.disabled = n > view.round_num
+    const outcome = result ? (result.succeeded ? '成功' : '失败') : size + '人'
+    chip.dataset.result = result ? (result.succeeded ? 'passed' : 'rejected') : 'pending'
+    chip.textContent = n + '轮\n' + outcome
+    chip.addEventListener('click', () => {
+      roundSelect.value = n === view.round_num ? '' : String(n)
+      showRound()
+    })
+    return chip
+  })
+  document.getElementById('track').replaceChildren(...track)
   // 复盘向前跳转或倒带时，同步可查轮次，同时保留仍有效的选择。
   while (roundSelect.options.length > view.round_num + 1) roundSelect.remove(roundSelect.options.length - 1)
   while (roundSelect.options.length <= view.round_num) {

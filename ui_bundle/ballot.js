@@ -45,7 +45,7 @@ function showBallot(view, readOnly) {
   const allowed = choiceValues(offer?.payload_schema)
   const cards = (hand?.cards ?? []).filter(card =>
     card.pick?.action_type === kind && card.pick.field === 'choice' && allowed.includes(card.pick.value))
-  const key = JSON.stringify([view.room_id, view.viewer_id, phaseSeq, kind, cards.map(card => card.pick.value)])
+  const key = JSON.stringify([view.room_id, view.viewer_id, readOnly, phaseSeq, kind, cards.map(card => card.pick.value)])
   if (key !== grantKey) {
     grantKey = key
     feedback.textContent = ''

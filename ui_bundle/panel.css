@@ -48,3 +48,9 @@ input { accent-color: #e4bf7b; margin: 0 7px 0 0; }
 button { background: #d4b781; color: #152b27; font-weight: 600; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid #f6d396; outline-offset: 2px; }
+
+#track {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:14px 0 8px}
+#track button {padding:6px 3px;background:#0d302f;color:#f8e5b8;font-size:13px;text-wrap:balance}
+#track button[aria-pressed=true] {box-shadow:inset 0 0 0 1px #f2cc85;border-color:#f2cc85}
+#track [data-result=passed] {background:#22574e;color:#ceffdf}
+#track [data-result=rejected] {background:#6b3437;color:#ffe0d6}
